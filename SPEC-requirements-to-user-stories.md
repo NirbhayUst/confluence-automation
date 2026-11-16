@@ -122,7 +122,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 |---|---|---|---|
 | FR-MD-01 | M | Each Source Item produces one Markdown file containing its Story Set, using the template in Section 7.4. | File renders correctly on GitHub (checked by preview). |
 | FR-MD-02 | M | Each file begins with YAML front matter (Section 7.2). | Front matter parses as valid YAML. |
-| FR-MD-03 | M | File names are deterministic: `brain/requirements/<area>/<slug-of-title>--<shortHash>.md` (see 7.1 and 7.3). | Same input always produces the same path. |
+| FR-MD-03 | M | File names are deterministic: `brain/userstories/<area>/<slug-of-title>--<shortHash>.md` (see 7.1 and 7.3). | Same input always produces the same path. |
 | FR-MD-04 | M | Rendering is deterministic: same input → byte-identical output. | Unit test compares output with golden file. |
 | FR-MD-05 | S | An index file `README.md` (or `index.md`) per area lists all stories with links. | Index regenerates on every publication. |
 | FR-OUT-01 | M | The system shall write each rendered Markdown file to a configured **local output folder**. The default local output folder is the `brain/` folder at the root of this repository. | Files are written at the paths in 7.3 under the folder. The folder is checked (exists and is writable) when saved in Settings. |
@@ -184,7 +184,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 
 ```
 brain/
-├── requirements/
+├── userstories/
 │   ├── <area-slug>/
 │   │   ├── README.md                          ← index of stories in this area
 │   │   └── <title-slug>--<shortHash>.md       ← one file per Source Item
@@ -469,7 +469,7 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 
 | # | Item | Assumed default | Needs decision from |
 |---|---|---|---|
-| A1 | Target `brain/` folder structure and area names | `brain/requirements/<area>/` | BA lead |
+| A1 | Target `brain/` folder structure and area names | `brain/userstories/<area>/` (owner created `brain/userstories/`, v0.7) | BA lead |
 | A2 | Human check before content reaches `brain/` | v0.7 (owner decision): the application commits directly to `main`, with no review step for now. Review can happen later through git history or a PR mode. | Team lead |
 | A3 | LLM provider | Anthropic Claude via API | Architect |
 | A4 | Hosting | Internal server or developer laptop for v1 | Infra |
