@@ -107,6 +107,19 @@ public class JobRunnerTests
         job.Items[0].ErrorMessage.Should().NotBeNullOrWhiteSpace();
     }
 
+    [Fact]
+    public async Task Job_where_no_document_produced_stories_is_failed_not_published()
+    {
+        var runner = new JobRunner(new FakeRequirementSource(Doc("only", "Users sign in.")), new FakeScanner(),
+            new StoryGenerator(new FakeLlmClient("not json", "not json"), new InMemoryStorySetCache()),
+            new FakeRenderer(), new FakeBrainPublisher(), new FakeOutputWriter(), new InMemoryJobStore(), "out");
+
+        var job = await runner.RunAsync(Request("only"), CancellationToken.None);
+
+        job.Status.Should().Be(JobStatus.Failed);
+        job.FailureReason.Should().Contain("no document");
+    }
+
     private sealed class ThrowingOnceGenerator(string failingId) : IStoryGenerator
     {
         public Task<GenerationOutcome> GenerateAsync(SourceItem item, GenerationOptions options, CancellationToken ct)

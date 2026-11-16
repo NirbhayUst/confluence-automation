@@ -1,6 +1,7 @@
+using RequirementStories.Api.Settings;
 using Microsoft.EntityFrameworkCore;
 using RequirementStories.Api.Jobs;
-using RequirementStories.Api.Settings;
+
 using RequirementStories.Application.Generation;
 using RequirementStories.Application.Jobs;
 using RequirementStories.Application.Publishing;
@@ -12,7 +13,13 @@ using RequirementStories.Parsing;
 var builder = WebApplication.CreateBuilder(args);
 
 // FR-CFG-01: settings come from configuration. FR-CFG-02: secrets come only from environment variables.
-var settings = builder.Configuration.GetSection("App").Get<AppSettings>() ?? new AppSettings();
+var configured = builder.Configuration.GetSection("App").Get<AppSettings>() ?? new AppSettings();
+// SPEC 7.1: relative paths are anchored at the repository root, not the process's working folder.
+var settings = configured with
+{
+    AllowedRoots = configured.AllowedRoots.Select(RepoRoot.Resolve).ToList(),
+    OutputRoot = RepoRoot.Resolve(configured.OutputRoot),
+};
 builder.Services.AddSingleton(new RuntimeSettings(settings));
 
 builder.Services.AddControllers().AddJsonOptions(o =>

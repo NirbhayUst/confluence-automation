@@ -103,6 +103,19 @@ public sealed class JobRunner(
 
         if (job.Status == JobStatus.Parsing)
             job = await MoveAsync(job, JobStatus.Generating, ct);
+
+        // FR-JOB-01: Published means something was written or a PR was opened. A job with no stories is a failure.
+        if (generated.Count == 0)
+        {
+            var empty = job with
+            {
+                Items = items,
+                FailureReason = "no document produced stories",
+                FinishedAt = DateTimeOffset.UtcNow,
+            };
+            return await SetStatusAsync(empty, JobStatus.Failed, ct);
+        }
+
         job = await MoveAsync(job, JobStatus.Publishing, ct);
 
         try
