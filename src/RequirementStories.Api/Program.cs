@@ -42,7 +42,9 @@ builder.Services.AddSingleton<IStorySetCache, InMemoryStorySetCache>();
 builder.Services.AddSingleton<ILlmClient>(_ => new AnthropicLlmClient(
     new HttpClient { BaseAddress = new Uri("https://api.anthropic.com") },
     EnvironmentSecrets.AnthropicApiKey ?? string.Empty));
-builder.Services.AddSingleton<IStoryGenerator, StoryGenerator>();
+// Rule-based generation is the default: offline, deterministic, no API key (see ledger). The LLM generator stays
+// in the code for when provider approval is granted.
+builder.Services.AddSingleton<IStoryGenerator, RuleBasedStoryGenerator>();
 builder.Services.AddSingleton<IMarkdownRenderer, MarkdownRenderer>();
 builder.Services.AddSingleton<IOutputWriter, LocalOutputWriter>();
 builder.Services.AddSingleton<IGitHubClient>(_ => new GitHubRestClient(
