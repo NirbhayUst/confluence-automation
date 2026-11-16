@@ -1,0 +1,27 @@
+<h1>Settings</h1>
+
+@if (secrets(); as s) {
+  <ul>
+    <li>Anthropic API key set: {{ s.anthropic ? 'yes' : 'no' }}</li>
+    <li>GitHub token set: {{ s.github ? 'yes' : 'no' }}</li>
+  </ul>
+}
+
+<form [formGroup]="form" (ngSubmit)="save()">
+  <label>Output folder <input formControlName="outputRoot" /></label>
+  <label>Area <input formControlName="area" /></label>
+  <label>Model <input formControlName="model" /></label>
+  <label>Token budget (characters) <input type="number" formControlName="tokenBudgetChars" /></label>
+  <label>Default destination
+    <select formControlName="destination">
+      <option value="Local">Local folder</option>
+      <option value="Brain">brain/ (pull request)</option>
+    </select>
+  </label>
+  <label>Base branch <input formControlName="gitHubBranch" /></label>
+  <button type="submit">Save</button>
+</form>
+
+@if (status()) {
+  <p role="status">{{ status() }}</p>
+}

@@ -1,0 +1,34 @@
+<h1>Jobs</h1>
+
+<button type="button" (click)="refresh()">Refresh</button>
+
+@if (message()) {
+  <p role="alert">{{ message() }}</p>
+}
+
+@for (job of jobs(); track job.id) {
+  <section>
+    <h2>Job {{ job.id }}</h2>
+    <p>Status: <strong>{{ job.status }}</strong> · Destination: {{ job.destination }} · Model: {{ job.model }}</p>
+    @if (job.failureReason) {
+      <p>Reason: {{ job.failureReason }}</p>
+    }
+    <ul>
+      @for (item of job.items; track item.sourceId) {
+        <li>{{ item.sourceId }}: {{ item.result }}@if (item.errorMessage) { — {{ item.errorMessage }} }</li>
+      }
+    </ul>
+    @if (job.pullRequestUrls.length > 0) {
+      <ul>
+        @for (url of job.pullRequestUrls; track url) {
+          <li><a [href]="url" target="_blank" rel="noopener">Pull request</a></li>
+        }
+      </ul>
+    }
+    @if (canCancel(job)) {
+      <button type="button" (click)="cancel(job.id)">Cancel job</button>
+    }
+  </section>
+} @empty {
+  <p>No jobs yet.</p>
+}

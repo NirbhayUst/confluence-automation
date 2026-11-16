@@ -1,0 +1,40 @@
+<h1>Requirement documents</h1>
+
+@if (message()) {
+  <p role="alert">{{ message() }}</p>
+}
+
+@if (items().length === 0) {
+  <p>No documents found in the allowed folder.</p>
+} @else {
+  <table>
+    <thead>
+      <tr><th scope="col">Select</th><th scope="col">File</th><th scope="col">Type</th><th scope="col">Note</th></tr>
+    </thead>
+    <tbody>
+      @for (item of items(); track item.sourceId) {
+        <tr>
+          <td>
+            <input type="checkbox"
+                   [id]="'pick-' + item.sourceId"
+                   [disabled]="!!item.skipReason"
+                   [checked]="selected().has(item.sourceId)"
+                   (change)="toggle(item.sourceId, $any($event.target).checked)" />
+            <label [for]="'pick-' + item.sourceId">Select {{ item.relativePath }}</label>
+          </td>
+          <td>{{ item.relativePath }}</td>
+          <td>{{ item.type }}</td>
+          <td>{{ item.skipReason ?? '' }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+
+  <fieldset>
+    <legend>Publish to</legend>
+    <label><input type="radio" name="dest" value="Local" [(ngModel)]="destination" /> Local folder</label>
+    <label><input type="radio" name="dest" value="Brain" [(ngModel)]="destination" /> brain/ (pull request per document)</label>
+  </fieldset>
+
+  <button type="button" (click)="run()">Generate user stories</button>
+}
