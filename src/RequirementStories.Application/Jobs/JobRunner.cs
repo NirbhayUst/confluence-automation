@@ -74,7 +74,17 @@ public sealed class JobRunner(
             if (job.Status == JobStatus.Parsing)
                 job = await MoveAsync(job, JobStatus.Generating, ct);
 
-            var outcome = await generator.GenerateAsync(item, request.Options, ct);
+            GenerationOutcome outcome;
+            try
+            {
+                outcome = await generator.GenerateAsync(item, request.Options, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // FR-PRS-05 spirit: one item's failure (for example, no API key) never stops the job.
+                items.Add(new JobItem(id, JobItemResult.Failed, "generation failed for this document"));
+                continue;
+            }
             if (!outcome.Succeeded)
             {
                 items.Add(new JobItem(id, JobItemResult.Failed, outcome.FailureReason));

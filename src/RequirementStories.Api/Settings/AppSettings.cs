@@ -5,7 +5,7 @@ namespace RequirementStories.Api.Settings;
 // FR-CFG-01: settings managed from configuration. Defaults follow SPEC 7.3, 5.4 and 5.2.
 public sealed record AppSettings
 {
-    // FR-SRC-01, A16: the only root the application may read from in v1.
+    // FR-SRC-01, A16: the only roots the application may read from in v1.
     public IReadOnlyList<string> AllowedRoots { get; init; } = ["brain/requirements"];
 
     // FR-OUT-01: the local output folder; the default is the brain/ folder at the repo root.
@@ -23,9 +23,12 @@ public sealed record AppSettings
     // FR-OUT-02: default destination is local.
     public Destination Destination { get; init; } = Destination.Local;
 
-    // FR-GH-01: repository and base branch used for publication.
+    // FR-GH-01: repository and base branch used for publication. The owner sets the repository.
     public string GitHubRepo { get; init; } = string.Empty;
     public string GitHubBranch { get; init; } = "main";
+
+    // NFR-04: the SQLite file that holds jobs.
+    public string DatabasePath { get; init; } = "requirement-stories.db";
 }
 
 // FR-CFG-02: secrets come only from environment variables, never from configuration files.

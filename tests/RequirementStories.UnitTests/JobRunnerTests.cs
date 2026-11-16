@@ -92,6 +92,31 @@ public class JobRunnerTests
         writer.Written.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Generator_exception_marks_the_item_failed_and_job_continues()
+    {
+        var source = new FakeRequirementSource(Doc("boom", "Users sign in."), Doc("good", "Users reset passwords."));
+        var generator = new ThrowingOnceGenerator("boom");
+        var runner = new JobRunner(source, new FakeScanner(), generator,
+            new FakeRenderer(), new FakeBrainPublisher(), new FakeOutputWriter(), new InMemoryJobStore(), "out");
+
+        var job = await runner.RunAsync(Request("boom", "good"), CancellationToken.None);
+
+        job.Status.Should().Be(JobStatus.Published);
+        job.Items.Select(i => i.Result).Should().Equal(JobItemResult.Failed, JobItemResult.Generated);
+        job.Items[0].ErrorMessage.Should().NotBeNullOrWhiteSpace();
+    }
+
+    private sealed class ThrowingOnceGenerator(string failingId) : IStoryGenerator
+    {
+        public Task<GenerationOutcome> GenerateAsync(SourceItem item, GenerationOptions options, CancellationToken ct)
+        {
+            if (item.SourceId == failingId)
+                throw new InvalidOperationException("model service unavailable");
+            return Task.FromResult(GenerationOutcome.Success(new StorySet(item.SourceId, "s", [], "m", "1.0", options.Granularity), fromCache: false));
+        }
+    }
+
     // Cancels the job while it is generating, so the runner must stop before publishing.
     private sealed class CancellingGenerator(Func<Task> onGenerate) : IStoryGenerator
     {
