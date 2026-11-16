@@ -3,7 +3,7 @@ using RequirementStories.Application.Sources;
 namespace RequirementStories.Infrastructure;
 
 // FR-SRC-01, FR-SRC-02, FR-SRC-03: a local folder as a requirement source.
-public sealed class LocalFolderSource(AllowedRootPolicy policy) : IRequirementSource
+public sealed class LocalFolderSource(AllowedRootPolicy policy, IDocumentReader reader, string root) : IRequirementSource
 {
     // FR-SRC-03: supported file types.
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -15,11 +15,7 @@ public sealed class LocalFolderSource(AllowedRootPolicy policy) : IRequirementSo
 
     public Task<IReadOnlyList<SourceDescriptor>> ListItemsAsync(SourceQuery query, CancellationToken ct)
     {
-        var validation = policy.Validate(query.Root);
-        if (!validation.IsValid)
-            throw new SourceValidationException(validation.Reason!);
-        if (!Directory.Exists(query.Root))
-            throw new SourceValidationException("folder does not exist");
+        var folder = ValidateRoot(query.Root);
 
         var options = new EnumerationOptions
         {
@@ -29,23 +25,48 @@ public sealed class LocalFolderSource(AllowedRootPolicy policy) : IRequirementSo
         };
 
         var rows = new List<SourceDescriptor>();
-        foreach (var file in Directory.EnumerateFiles(query.Root, "*", options))
+        foreach (var file in Directory.EnumerateFiles(folder, "*", options))
         {
             ct.ThrowIfCancellationRequested();
-            rows.Add(Describe(query.Root, file));
+            rows.Add(Describe(folder, file));
         }
 
         IReadOnlyList<SourceDescriptor> ordered = rows.OrderBy(r => r.SourceId, StringComparer.Ordinal).ToList();
         return Task.FromResult(ordered);
     }
 
-    public Task<SourceItem> GetItemAsync(string sourceId, CancellationToken ct) =>
-        throw new NotSupportedException("GetItemAsync is implemented in Task 3 (parsing).");
+    // FR-PRS-01: reads one document through the parser. The location is the folder name plus the relative path,
+    // so no absolute local path is written into published files.
+    public async Task<SourceItem> GetItemAsync(string sourceId, CancellationToken ct)
+    {
+        var full = Path.GetFullPath(Path.Combine(root, sourceId));
+        var validation = policy.Validate(full);
+        if (!validation.IsValid)
+            throw new SourceValidationException(validation.Reason!);
+        if (!File.Exists(full))
+            throw new SourceValidationException("document does not exist");
 
-    private SourceDescriptor Describe(string root, string file)
+        var parsed = await reader.ReadFileAsync(full, ct);
+        var location = Path.GetFileName(Path.TrimEndingDirectorySeparator(root)) + "/" + sourceId.Replace('\\', '/');
+        return Normalizer.Build(
+            sourceId, location, "local", parsed.ContentHash, parsed.Parsed,
+            Path.GetFileNameWithoutExtension(full), DateTimeOffset.UtcNow);
+    }
+
+    private string ValidateRoot(string queryRoot)
+    {
+        var validation = policy.Validate(queryRoot);
+        if (!validation.IsValid)
+            throw new SourceValidationException(validation.Reason!);
+        if (!Directory.Exists(queryRoot))
+            throw new SourceValidationException("folder does not exist");
+        return queryRoot;
+    }
+
+    private SourceDescriptor Describe(string folder, string file)
     {
         var info = new FileInfo(file);
-        var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+        var relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
         var extension = info.Extension.TrimStart('.').ToLowerInvariant();
 
         string? skip = null;

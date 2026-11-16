@@ -1,6 +1,7 @@
 using FluentAssertions;
 using RequirementStories.Application.Sources;
 using RequirementStories.Infrastructure;
+using RequirementStories.Parsing;
 
 namespace RequirementStories.IntegrationTests;
 
@@ -18,7 +19,20 @@ public class LocalFolderSourceTests : IDisposable
         File.WriteAllText(Path.Combine(Root, "c.exe"), "MZ");
     }
 
-    private LocalFolderSource Source() => new(new AllowedRootPolicy([Root]));
+    private LocalFolderSource Source() => new(new AllowedRootPolicy([Root]), new DocumentParserRegistry(), Root);
+
+    [Fact]
+    public async Task Get_item_returns_the_parsed_document()
+    {
+        await File.WriteAllTextAsync(Path.Combine(Root, "login.md"), "# Login\nUsers sign in.\n");
+
+        var item = await Source().GetItemAsync("login.md", CancellationToken.None);
+
+        item.SourceType.Should().Be("local");
+        item.Title.Should().Be("Login");
+        item.Sections.Should().ContainSingle(s => s.Heading == "Login");
+        item.ContentHash.Should().HaveLength(64);
+    }
 
     [Fact]
     public async Task Lists_supported_and_skipped_files()
