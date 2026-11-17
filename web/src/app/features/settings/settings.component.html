@@ -1,27 +1,107 @@
-<h1>Settings</h1>
+<div class="card-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="muted">Changes apply to this session until the API is restarted.</p>
+  </div>
+</div>
 
-@if (secrets(); as s) {
-  <ul>
-    <li>Anthropic API key set: {{ s.anthropic ? 'yes' : 'no' }}</li>
-    <li>GitHub token set: {{ s.github ? 'yes' : 'no' }}</li>
-  </ul>
+@if (status(); as s) {
+  <div class="alert" [class.alert-bad]="s.kind === 'bad'" [class.alert-ok]="s.kind === 'ok'" role="status">
+    <span>{{ s.text }}</span>
+    <button type="button" aria-label="Dismiss" (click)="status.set(null)">×</button>
+  </div>
 }
 
-<form [formGroup]="form" (ngSubmit)="save()">
-  <label>Output folder <input formControlName="outputRoot" /></label>
-  <label>Area <input formControlName="area" /></label>
-  <label>Model <input formControlName="model" /></label>
-  <label>Token budget (characters) <input type="number" formControlName="tokenBudgetChars" /></label>
-  <label>Default destination
-    <select formControlName="destination">
-      <option value="Local">Local folder</option>
-      <option value="Brain">brain/ (pull request)</option>
-    </select>
-  </label>
-  <label>Base branch <input formControlName="gitHubBranch" /></label>
-  <button type="submit">Save</button>
-</form>
+@if (loading()) {
+  <div class="card" aria-busy="true">
+    <div class="skeleton" style="width: 40%"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton" style="width: 70%"></div>
+  </div>
+} @else {
+  @if (secrets(); as sec) {
+    <section class="card" aria-labelledby="secrets-title">
+      <div class="card-head">
+        <h2 id="secrets-title">Secrets</h2>
+        <span class="hint">Read from environment variables. Values are never shown here.</span>
+      </div>
+      <div class="row">
+        <span class="field-label">Anthropic API key</span>
+        <span class="badge" [class]="sec.anthropic ? 'badge badge-ok' : 'badge badge-warn'">{{ sec.anthropic ? 'Set' : 'Not set' }}</span>
+        <span class="spacer"></span>
+        <span class="field-label">GitHub token</span>
+        <span class="badge" [class]="sec.github ? 'badge badge-ok' : 'badge badge-warn'">{{ sec.github ? 'Set' : 'Not set' }}</span>
+      </div>
+    </section>
+  }
 
-@if (status()) {
-  <p role="status">{{ status() }}</p>
+  <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+    <section class="card" aria-labelledby="storage-title">
+      <h2 id="storage-title">Output</h2>
+      <p class="hint" style="margin: 0.25rem 0 1rem">Where generated Markdown is written and how it is named.</p>
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="outputRoot">Output folder</label>
+          <input id="outputRoot" class="input" formControlName="outputRoot" [class.invalid]="showError('outputRoot')" />
+          @if (showError('outputRoot')) { <span class="error">Enter an output folder.</span> }
+        </div>
+        <div class="field">
+          <label class="field-label" for="area">Area</label>
+          <input id="area" class="input" formControlName="area" [class.invalid]="showError('area')" />
+          @if (showError('area')) {
+            <span class="error">Use lowercase letters, digits and single hyphens, for example general or payments-core.</span>
+          } @else {
+            <span class="hint">Becomes the folder under brain/userstories.</span>
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="generation-title">
+      <h2 id="generation-title">Generation</h2>
+      <p class="hint" style="margin: 0.25rem 0 1rem">Settings used when a job creates stories.</p>
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="model">Model</label>
+          <input id="model" class="input" formControlName="model" [class.invalid]="showError('model')" />
+          @if (showError('model')) { <span class="error">Enter a model name.</span> }
+        </div>
+        <div class="field">
+          <label class="field-label" for="budget">Token budget (characters)</label>
+          <input id="budget" class="input" type="number" formControlName="tokenBudgetChars" [class.invalid]="showError('tokenBudgetChars')" />
+          @if (showError('tokenBudgetChars')) {
+            <span class="error">Enter a number from 1,000 to 200,000.</span>
+          } @else {
+            <span class="hint">Longer documents are split to fit this budget.</span>
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="publish-title">
+      <h2 id="publish-title">Publishing</h2>
+      <p class="hint" style="margin: 0.25rem 0 1rem">Defaults for new jobs and the GitHub base branch.</p>
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="destination">Default destination</label>
+          <select id="destination" class="input" formControlName="destination">
+            <option value="Local">Local folder</option>
+            <option value="Brain">brain/ (pull request)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="branch">Base branch</label>
+          <input id="branch" class="input" formControlName="gitHubBranch" [class.invalid]="showError('gitHubBranch')" />
+          @if (showError('gitHubBranch')) { <span class="error">Enter a branch name.</span> }
+        </div>
+      </div>
+    </section>
+
+    <div class="row" style="margin-top: 1rem; justify-content: flex-end">
+      <button type="button" class="btn btn-ghost" (click)="reset()" [disabled]="form.pristine || saving()">Discard changes</button>
+      <button type="submit" class="btn btn-primary" [disabled]="form.pristine || saving()">
+        {{ saving() ? 'Saving…' : 'Save settings' }}
+      </button>
+    </div>
+  </form>
 }
