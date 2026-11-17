@@ -1,0 +1,114 @@
+<div class="card-head">
+  <div>
+    <h1>Requirement documents</h1>
+    <p class="muted">Choose documents to turn into user stories.</p>
+  </div>
+</div>
+
+@if (message(); as m) {
+  <div class="alert" [class.alert-bad]="m.kind === 'bad'" [class.alert-info]="m.kind === 'info'" role="alert">
+    <span>{{ m.text }}</span>
+    <button type="button" aria-label="Dismiss" (click)="dismiss()">×</button>
+  </div>
+}
+
+@if (loading()) {
+  <div class="card" aria-busy="true" aria-live="polite">
+    <div class="skeleton" style="width: 40%"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton" style="width: 80%"></div>
+  </div>
+} @else if (items().length === 0) {
+  <div class="card empty">
+    <strong>No documents found</strong>
+    The allowed folder is empty. Add .docx, .pdf, .html, .md or .txt files to <span class="mono">brain/requirements</span>.
+  </div>
+} @else {
+  <div class="row" style="margin-bottom: 0.75rem">
+    <input class="input" type="search" style="max-width: 320px"
+           placeholder="Filter by file name"
+           aria-label="Filter documents"
+           [ngModel]="filter()"
+           (ngModelChange)="filter.set($event)" />
+    <span class="spacer"></span>
+    <span class="muted">{{ visible().length }} of {{ items().length }} shown</span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col" style="width: 52px">
+            <input type="checkbox" aria-label="Select all shown documents"
+                   [checked]="allVisibleSelected()"
+                   [disabled]="selectableVisible().length === 0"
+                   (change)="toggleAllVisible($any($event.target).checked)" />
+          </th>
+          <th scope="col">File</th>
+          <th scope="col">Type</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of visible(); track item.sourceId) {
+          <tr [class.selected]="selected().has(item.sourceId)"
+              [class.selectable]="!item.skipReason"
+              [class.disabled]="!!item.skipReason">
+            <td>
+              <input type="checkbox"
+                     [id]="'pick-' + item.sourceId"
+                     [disabled]="!!item.skipReason"
+                     [checked]="selected().has(item.sourceId)"
+                     (change)="toggle(item.sourceId, $any($event.target).checked)" />
+            </td>
+            <td>
+              <label [for]="'pick-' + item.sourceId" class="mono" style="cursor: pointer">{{ item.relativePath }}</label>
+            </td>
+            <td><span class="badge badge-muted">{{ item.type }}</span></td>
+            <td>
+              @if (item.skipReason; as reason) {
+                <span class="badge badge-warn" [attr.title]="reason">Skipped</span>
+              } @else if (selected().has(item.sourceId)) {
+                <span class="badge badge-info">Selected</span>
+              } @else {
+                <span class="badge badge-ok">Ready</span>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="4" class="muted" style="text-align: center; padding: 1.5rem">No file matches "{{ filter() }}".</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <fieldset class="card" style="margin-top: 1rem; border: 1px solid var(--border)">
+    <legend class="field-label" style="padding: 0 0.3rem">Publish to</legend>
+    <div class="choices">
+      <label class="choice">
+        <input type="radio" name="dest" value="Local" [(ngModel)]="destination" />
+        <span><strong>Local folder</strong><span class="hint">Write Markdown to brain/userstories on this machine.</span></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="dest" value="Brain" [(ngModel)]="destination" />
+        <span><strong>GitHub pull request</strong><span class="hint">One branch and pull request per document, into main. Nothing is merged.</span></span>
+      </label>
+    </div>
+  </fieldset>
+
+  <div class="action-bar">
+    <div class="action-bar-inner">
+      <span class="badge" [class.badge-info]="selectedCount() > 0">
+        {{ selectedCount() }} selected
+      </span>
+      @if (selectedCount() > 0) {
+        <button type="button" class="btn btn-ghost btn-small" (click)="clearSelection()">Clear</button>
+      }
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-primary" (click)="run()"
+              [disabled]="selectedCount() === 0 || submitting()">
+        {{ submitting() ? 'Starting…' : 'Generate user stories' }}
+      </button>
+    </div>
+  </div>
+}
