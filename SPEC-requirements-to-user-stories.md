@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document | Specification for Spec-Driven Development (SDD) |
-| Version | 0.7 (Draft) |
+| Version | 0.8 (Draft) |
 | Date | 2026-11-16 |
 | Owner | Vivekanand (UST) |
 | Status | Draft — open items listed in Section 15 |
@@ -14,7 +14,7 @@
 
 Build a web application that reads requirement documents, produces structured **User Stories** (with acceptance criteria) from them, and publishes the result as **Markdown (`.md`) files** to a **`brain/` folder at the root of this repository**, which acts as the team's knowledge base.
 
-The process is automatic: the application takes the documents, produces summaries in User Story format, and creates the Markdown files. The files go either to a local output folder or to `brain/` in this repository. For now (v0.7), publication commits directly to `main`; a pull-request option is deferred. No review or approval step is performed inside the application.
+The process is automatic: the application takes the documents, produces summaries in User Story format, and creates the Markdown files. The files go either to a local output folder or to `brain/` in this repository. When publishing to `brain/`, the application creates one branch from `main` and one pull request per source document; a reviewer merges each pull request in GitHub. The application never merges and performs no review step itself.
 
 Phase 1 reads documents from the local machine. Phase 2 replaces the local source with **Confluence**, accessed through a **Confluence MCP server**, without changing the core pipeline.
 
@@ -23,7 +23,7 @@ Phase 1 reads documents from the local machine. Phase 2 replaces the local sourc
 ### 2.1 Goals
 - G1. Ingest requirement documents from a local folder (Phase 1) and Confluence (Phase 2).
 - G2. Convert each requirement document into one or more User Stories in a consistent format.
-- G3. Write the generated stories as `.md` files to a local output folder, or commit them to the `brain/` folder of this repository (direct commit to `main` for now).
+- G3. Write the generated stories as `.md` files to a local output folder, or open one pull request per document that adds them under `brain/` (branch from `main`).
 - G4. Keep the source-to-output link so re-running the pipeline updates files instead of duplicating them.
 - G5. Be built so the source connector (local / Confluence) is swappable.
 
@@ -38,7 +38,7 @@ Phase 1 reads documents from the local machine. Phase 2 replaces the local sourc
 | Brain | The `brain/` folder at the root of this repository that stores the published Markdown |
 | Job | One execution of the pipeline for a selected set of Source Items |
 | Output Folder | The local folder where generated Markdown is written when the job's destination is `local` |
-| Publication | Writing Markdown to the job's destination: a local output folder, or a commit to `main` under `brain/` |
+| Publication | Writing Markdown to the job's destination: a local output folder, or a pull request under `brain/` |
 
 ## 4. System Overview
 
@@ -66,7 +66,7 @@ Phase 1 reads documents from the local machine. Phase 2 replaces the local sourc
         └──────────┬───────────┘
                    ▼
         ┌──────────────────────┐
-        │ Output Writer        │  → local folder, or commit to `main` under `brain/`
+        │ Output Writer        │  → local folder, or one PR per document into `brain/`
         └──────────────────────┘
 ```
 
@@ -78,7 +78,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 
 | ID | Pri | Requirement | Acceptance Criteria |
 |---|---|---|---|
-| FR-SRC-01 | M | The system shall let the user register a **local folder** as a source. | Given a valid absolute path, the folder is saved and listed. An invalid or non-existent path returns a validation error. |
+| FR-SRC-01 | M | The system shall let the user register a **local folder** as a source, only inside the allowed root folders (v1: `brain/requirements/` of this repository). | Given a valid absolute path, the folder is saved and listed. An invalid or non-existent path returns a validation error. |
 | FR-SRC-02 | M | The system shall list all supported files in a registered source (recursively, configurable). | Listing shows file name, relative path, size, last-modified date, and type. Unsupported files are listed as "skipped" with reason. |
 | FR-SRC-03 | M | The system shall support file types: `.docx`, `.pdf`, `.md`, `.txt`, `.html`. | Each type produces a Source Item with extracted text. Unsupported types are skipped with a reason. |
 | FR-SRC-04 | S | The system shall let the user select individual documents (or a folder) to process. | Only selected items are sent to the generator. |
@@ -112,9 +112,9 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | FR-GEN-02 | M | Each story shall contain: `Id` (e.g., `US-<SourceShortId>-<nn>`), `Title`, `Role`, `Capability`, `Benefit`, `AcceptanceCriteria[]` (Given/When/Then), `Priority` (MoSCoW), `Assumptions[]`, `OpenQuestions[]`, `SourceReferences[]` (section names). | All fields present; `AcceptanceCriteria` has at least one item per story. |
 | FR-GEN-03 | M | Generator output shall be **structured JSON** validated against a JSON Schema. Invalid output triggers one automatic retry with the validation errors appended, then is marked "Failed". | No invalid JSON is rendered or published. |
 | FR-GEN-04 | M | The generator shall not invent requirements. Content not supported by the source shall be placed in `OpenQuestions[]` instead of `AcceptanceCriteria[]`. | Prompt contains this rule; test fixtures verify it. |
-| FR-GEN-05 | S | The user can select a prompt template and a target story granularity (e.g., "one story per requirement" or "one per feature"). | Template and granularity are stored with the Job. |
+| FR-GEN-05 | S | The user can select a prompt template and a target story granularity (e.g., "one story per requirement" or "one per feature"). Default: one story per requirement heading. | Template and granularity are stored with the Job. |
 | FR-GEN-06 | S | The generator records token usage and estimated cost per Job. | Job detail shows input/output tokens. |
-| FR-GEN-07 | M | Generation is idempotent per (SourceId, ContentHash, TemplateVersion): re-running with unchanged input returns the existing Story Set unless the user forces regeneration. | Cache hit is visible in the job log. |
+| FR-GEN-07 | M | Generation is idempotent per (SourceId, ContentHash, TemplateVersion, Granularity, Model): re-running with unchanged input returns the existing Story Set unless the user forces regeneration. | Cache hit is visible in the job log. |
 
 ### 5.5 Markdown Rendering and Output
 
@@ -135,12 +135,12 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | ID | Pri | Requirement | Acceptance Criteria |
 |---|---|---|---|
 | FR-GH-01 | M | The system shall publish to the configured GitHub repository (default: this repository, under `brain/`) using a GitHub App or fine-grained PAT stored in secure configuration. | Connection test endpoint returns repo name and default branch. |
-| FR-GH-02 | M | When the Job's destination is `brain`, publication runs automatically at the end of the Job. It makes a single **commit directly on `main`** that adds or updates the Markdown files under `brain/`. | Commit SHA and URL are stored and shown in the UI. |
-| FR-GH-03 | M | v0.7 decision (owner): publication commits directly to `main`. A pull-request mode is deferred; when added, it becomes a setting and the default stays a direct commit until the owner changes it. | v1 builds the direct-commit path only. The PR mode is not built in v1. |
+| FR-GH-02 | M | When the Job's destination is `brain`, publication runs automatically at the end of the Job. For **each source document** read from `brain/requirements/`, it creates a branch from `main` (`sdd/<job-id>/<short-source-id>`), commits that document's Markdown files under `brain/userstories/` on that branch, and opens a **pull request** into `main`. Each requirement document therefore has its own branch and PR, which can be reviewed separately. | PR URL per document is stored and shown in the UI. |
+| FR-GH-03 | M | Publication to `brain` always goes through a pull request. The application never merges it, and no setting allows a direct commit to `main`. (Owner decision, v0.8: this replaces the v0.7 direct-commit mode.) | No code path or setting writes to the default branch of this repository. |
 | FR-GH-04 | M | Commit message format: `docs(stories): <n> stories from <m> requirement docs [job <id>]`. | Verified in test. |
-| FR-GH-05 | M | Publication is atomic per Job: either all files are committed in one commit, or none are. | Simulated API failure leaves no partial commit. |
+| FR-GH-05 | M | Publication is atomic per source document: all of a document's files go into one commit on its branch, or none do. A failure on one document does not stop the others, and its branch is removed. | Simulated API failure leaves no partial commit and no orphan branch. |
 | FR-GH-06 | M | If a file already exists at the same path, it is updated (not duplicated). | Re-publishing an unchanged source produces no commit. |
-| FR-GH-07 | M | Commit author is the configured service identity. The commit message body lists the source documents and the job ID. | Commit body contains a line per source document. |
+| FR-GH-07 | M | Commit author is the configured service identity (see A15). The PR body lists the source document, its hash, and the job ID. | PR body contains the source document, its hash, and the job ID. |
 
 ### 5.7 Traceability and Change Detection
 
@@ -154,8 +154,8 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 
 | ID | Pri | Requirement | Acceptance Criteria |
 |---|---|---|---|
-| FR-JOB-01 | M | Every run is recorded as a Job with status: `Queued → Parsing → Generating → Publishing → Published` or `Failed` / `Cancelled`. `Published` means the files were written to the local output folder, or the commit was made to `main`. | Status transitions are persisted. |
-| FR-JOB-02 | M | Job detail shows per-document result, errors, token usage, and commit link. | Visible in UI and via API. |
+| FR-JOB-01 | M | Every run is recorded as a Job with status: `Queued → Parsing → Generating → Publishing → Published` or `Failed` / `Cancelled`. `Published` means the files were written to the local output folder, or the pull request was opened. | Status transitions are persisted. |
+| FR-JOB-02 | M | Job detail shows per-document result, errors, token usage, and PR link. | Visible in UI and via API. |
 | FR-JOB-03 | S | Jobs can be cancelled while Queued or Generating. | Cancelled jobs do not publish. |
 | FR-CFG-01 | M | Settings screen manages: source paths, local output folder, GitHub repo/branch, LLM model, token budget, template version. | Changes are validated and audited. |
 | FR-CFG-02 | M | Secrets (GitHub token, Anthropic API key, Confluence token) are stored in environment variables or a secret store, never in source control or the browser. | Secrets absent from `appsettings.json` in repo. |
@@ -172,7 +172,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | NFR-06 | Security | HTTPS only; CORS restricted to the Angular origin; anti-forgery on state-changing calls. |
 | NFR-07 | Security | Dependencies scanned for vulnerabilities in CI (`dotnet list package --vulnerable`, `npm audit`). |
 | NFR-08 | Observability | Structured logs (JSON) with `JobId` and `SourceId` correlation; health endpoint at `/health`. |
-| NFR-09 | Auditability | Every job run and every publication records the service identity, timestamp, and job ID. |
+| NFR-09 | Auditability | Every job run and every publication records timestamp and job ID. Recording a service identity is deferred (A15). |
 | NFR-10 | Maintainability | Backend follows layered architecture (Section 8); unit test coverage ≥ 80% on Application and Domain layers. |
 | NFR-11 | Accessibility | Angular UI meets WCAG 2.1 AA for keyboard navigation and contrast. |
 | NFR-12 | Portability | Runs on Windows and Linux; Docker image optional. |
@@ -210,7 +210,7 @@ status: published | deprecated
 
 ### 7.3 File Naming
 
-- `area-slug`: lowercase, hyphen-separated, from the `area` setting or the first folder of the source path.
+- `area-slug`: lowercase, hyphen-separated, from the `area` setting. The first folder of the source path is not used.
 - `title-slug`: lowercase ASCII, max 60 characters, non-alphanumerics replaced by `-`.
 - `shortHash`: first 8 characters of the SHA-256 of `source_id`, so renaming the title does not change the path.
 
@@ -389,7 +389,7 @@ For each item (bounded parallelism, default 2):
 Render Markdown for all generated Story Sets
    │
    ▼
-Write output: local folder, or `brain/` on `main` (one commit)
+Write output: local folder, or one branch and PR per source document under `brain/`
    │
    ▼
 Job = Published
@@ -401,11 +401,11 @@ Job = Published
 |---|---|
 | `Source` | Id, Kind, Name, Root (path or space key), IsEnabled, CreatedAt |
 | `SourceItem` | Id, SourceId, ExternalId, Title, SourceType, Location, ContentHash, PlainText, ExtractedAt |
-| `Job` | Id, Status, Destination (local / brain), CreatedBy, CreatedAt, FinishedAt, TemplateVersion, Model, TokensIn, TokensOut, CommitUrl |
+| `Job` | Id, Status, Destination (local / brain), CreatedBy, CreatedAt, FinishedAt, TemplateVersion, Granularity, Model, TokensIn, TokensOut |
 | `JobItem` | Id, JobId, SourceItemId, Result (Generated/Blocked/Failed/Cached), ErrorMessage |
 | `StorySet` | Id, SourceItemId, JobId, Status (Generated/Published/Failed), Summary, CreatedAt |
 | `UserStory` | Id, StorySetId, Order, Title, Role, Capability, Benefit, Priority, AcceptanceCriteria (JSON), Assumptions (JSON), OpenQuestions (JSON), SourceRefs (JSON) |
-| `Publication` | Id, JobId, CommitSha, CommitUrl, PublishedAt (job ID and publish time are kept here, not in the file) |
+| `Publication` | Id, JobId, SourceItemId, Branch, CommitSha, PullRequestUrl, PublishedAt (job ID and publish time are kept here, not in the file) |
 | `PublishedFile` | Path, SourceItemId, LastHash, LastPublicationId |
 | `AuditEvent` | Id, Actor, Action, EntityType, EntityId, Timestamp, Details (no sensitive values) |
 
@@ -420,7 +420,7 @@ Base path: `/api/v1`
 | GET | `/sources/{id}/items` | List documents with change status (New/Changed/Unchanged/Removed) |
 | POST | `/jobs` | Create a job for selected item IDs (body: `{ itemIds[], forceRegenerate, granularity, templateVersion, destination }`); the job runs to publication or local write |
 | GET | `/jobs` | List jobs |
-| GET | `/jobs/{id}` | Job detail including per-item results and commit link |
+| GET | `/jobs/{id}` | Job detail including per-item results and PR links |
 | POST | `/jobs/{id}/cancel` | Cancel job |
 | GET | `/storysets/{id}` | Get story set |
 | GET | `/storysets/{id}/markdown` | Rendered Markdown for the story set |
@@ -434,7 +434,7 @@ Errors follow RFC 7807 (`application/problem+json`). Error responses never inclu
 
 1. **Sensitive data**: FR-SEC-01 applies to every text path, including logs, exceptions, prompts, and stored LLM outputs.
 2. **Secrets**: GitHub credentials, Anthropic key, and Confluence token come from environment variables or a secret manager. Never committed.
-3. **Least privilege**: GitHub token limited to `contents: write` on this repository only. `pull_requests: write` is needed only if the PR mode is added later.
+3. **Least privilege**: GitHub token limited to `contents: write` and `pull_requests: write` on this repository only.
 4. **Data sent to the LLM**: only the text of selected documents plus the prompt. No credentials, no user profile data.
 5. **Input safety**: documents are untrusted. Parsers enforce size limits (default 25 MB per file) and do not execute macros or embedded content.
 6. **Prompt injection**: the generator prompt treats document content as data; output is schema-validated and never executed.
@@ -461,7 +461,7 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 | M1 — Foundation | Solution skeleton, Angular shell, health check, settings, local folder source listing | Lists files from a folder in the UI |
 | M2 — Parsing | DOCX, PDF, MD, TXT, HTML parsers; sensitive scanner; Source Items | Golden tests pass for all types |
 | M3 — Generation | Prompt template, schema validation, retry, Story Set persistence, job status | Story Sets generated from samples with schema-valid output |
-| M4 — Publish | Markdown renderer, local output writer, GitHub publisher (single commit to `main` under `brain/`), change detection | Sample set appears as a commit under `brain/` on `main` |
+| M4 — Publish | Markdown renderer, local output writer, GitHub publisher (branch and PR per document under `brain/`), change detection | Sample set appears as one PR per document under `brain/` |
 | M5 — Hardening | Retries, restart resilience, logging, security checks, docs | NFRs verified |
 | M6 — Confluence (Phase 2) | `ConfluenceMcpSource` through MCP | Same job runs from a Confluence space with no pipeline changes |
 
@@ -469,32 +469,33 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 
 | # | Item | Assumed default | Needs decision from |
 |---|---|---|---|
-| A1 | Target `brain/` folder structure and area names | `brain/userstories/<area>/` (owner created `brain/userstories/`, v0.7) | BA lead |
-| A2 | Human check before content reaches `brain/` | v0.7 (owner decision): the application commits directly to `main`, with no review step for now. Review can happen later through git history or a PR mode. | Team lead |
-| A3 | LLM provider | Anthropic Claude via API | Architect |
-| A4 | Hosting | Internal server or developer laptop for v1 | Infra |
+| A1 | Target `brain/` folder structure and area names | `brain/userstories/<area>/`; area names come from a setting (owner, v0.8) | BA lead |
+| A2 | Human check before content reaches `brain/` | v0.8 (owner): the application opens one PR per source document; the owner approves the spec and story format and merges each PR. The application never merges. | Owner |
+| A3 | LLM provider | Anthropic Claude via API (confirmed by owner, v0.8) | Architect |
+| A4 | Hosting | Developer laptop for v1 (confirmed by owner, v0.8) | Infra |
 | A5 | Language of documents | English; other languages out of scope | BA lead |
 | A6 | Scanned PDFs | Not supported (no OCR) | BA lead |
-| A7 | Story granularity default | One story per distinct requirement heading | BA lead |
+| A7 | Story granularity default | One story per distinct requirement heading (confirmed by owner, v0.8) | BA lead |
 | A8 | Confluence MCP server | Exists or will be provided; tool names to be confirmed | Platform team |
 | A9 | Authentication | Internal use only; no SSO in v1 | Security |
 | A10 | Is customer or personal data present in requirement documents? | Assumed no; if yes, FR-SEC-01 blocks and policy review is needed | Compliance |
-| A11 | Confluence scope in v1 | Build the `IRequirementSource` seam and `ConfluenceMcpSource` tested against a fake MCP server; no live MCP connection in v1 (reading of the v0.7 owner answer; confirm) | Owner |
-| A12 | Blocked documents: keep or drop their text (FR-SEC-01 vs NFR-13) | Drop the text when a document is blocked; keep only type and location | Compliance |
+| A11 | Confluence scope in v1 | Build the `IRequirementSource` seam and `ConfluenceMcpSource` tested against a fake MCP server; no live connection in v1 (confirmed by owner, v0.8; live connection later) | Owner |
+| A12 | Blocked documents: keep or drop their text (FR-SEC-01 vs NFR-13) | Drop the text when a document is blocked; keep only type and location (confirmed by owner, v0.8) | Compliance |
 | A13 | Location of the shared normalizer used by Confluence (Section 8.5 vs 8.6) | Move the normalizer to Application so Infrastructure does not reference Parsing | Architect |
-| A14 | Generation cache key (FR-GEN-07) | Include granularity and model in the key, and store granularity on the Job | BA lead, Architect |
-| A15 | Caller identity for audit without authentication (NFR-09, A9) | Configured service identity recorded on each Job and Publication | Security |
-| A16 | Allowed root folders for local sources (FR-SRC-01) | Configured allow-list of root folders; reject paths outside it | Security |
-| A17 | Two open jobs changing the same file | Not applicable while publishing goes straight to `main`; revisit if the PR mode is added | Team lead |
+| A14 | Generation cache key (FR-GEN-07) | Include granularity and model in the key, and store granularity on the Job (confirmed by owner, v0.8) | BA lead, Architect |
+| A15 | Caller identity for audit without authentication (NFR-09, A9) | Not recorded for now (owner, v0.8); NFR-09 records timestamp and job ID only | Security |
+| A16 | Allowed root folders for local sources (FR-SRC-01) | Allow-list; v1 is `brain/requirements/` of this repository (owner, v0.8); reject paths outside it | Security |
+| A17 | Two open PRs changing the same file | Owner decision (v0.8): the latest PR is the one to merge. The application does not close older PRs; it reports them as superseded, and the owner closes them | Owner |
+| A18 | First-run input | The spec itself, read from `brain/requirements/` (owner, v0.8). The run does not start until the plan is reviewed. The copy in `brain/requirements/` differs from the root spec; sync it before the run | Owner |
 
 ## 16. Acceptance Test Scenarios (Given / When / Then)
 
-1. **Happy path (local)**: Given a folder with a valid DOCX requirement document, when the user selects it and runs a job, then a Story Set with ≥1 story and ≥1 AC per story is generated, rendered, and written to the local output folder (or committed under `brain/` on `main`).
+1. **Happy path (local)**: Given a folder with a valid DOCX requirement document, when the user selects it and runs a job, then a Story Set with ≥1 story and ≥1 AC per story is generated, rendered, and written to the local output folder (or one PR per document under `brain/`).
 2. **Sensitive data block**: Given a document containing a 16-digit card-like number, when the job runs, then the item is marked Blocked, the value does not appear in the UI, API, or logs, and no LLM call is made for it.
 3. **Schema failure**: Given the LLM returns invalid JSON twice, when the job runs, then the item is marked Failed with a reason, nothing is published for it, and the job continues with other items.
 4. **Idempotent re-run**: Given a published document with no changes, when a new job runs, then the item status is Unchanged and no commit is created.
-5. **Changed source**: Given a published document edited in the source folder, when a new job runs, then status is Changed and the commit updates the existing file path.
-6. **Atomic publish**: Given the GitHub API fails on the third file, when publishing, then no commit is made to `main` and the job status is Failed.
+5. **Changed source**: Given a published document edited in the source folder, when a new job runs, then status is Changed and a new PR updates the existing file path on its own branch.
+6. **Atomic publish**: Given the GitHub API fails on the third file, when publishing, then no branch or PR is left behind for that document and the job status is Failed.
 7. **Deterministic render**: Given the same Story Set rendered twice, then the output is byte-identical.
 8. **Confluence swap (Phase 2)**: Given the Confluence source is selected, when a page is processed, then the same pipeline produces the same Markdown structure as for a local document.
 
@@ -532,4 +533,5 @@ docs/
 | 0.4 | 2026-11-05 | Added technical details: .NET 10 API, Angular 20 UI, solution scaffold, endpoint status, local development setup, conventions |
 | 0.5 | 2026-11-05 | Removed scaffold, endpoint status, and local setup/installation details; kept technology stack, dependency rules, and conventions |
 | 0.6 | 2026-11-05 | Removed direct-commit option (FR-GH-03). Added local output folder and per-job destination (FR-OUT-01 to FR-OUT-04). `brain` publication stays PR-only; a reviewer merges |
-| 0.7 | 2026-11-16 | Output goes to a `brain/` folder at the repo root. Publication commits directly to `main` for now (owner decision; PR mode deferred, FR-GH-02/03 rewritten). `job_id` and `published_at` moved out of rendered files (FR-TRC-01, 7.2, 7.4). Confluence downgraded to S, with the seam built in v1 (FR-SRC-05). Open items A11–A17 added |
+| 0.8 | 2026-11-16 | Owner decisions: publication is one branch and PR per source document (FR-GH-02/03/05/07 restored to PR mode); area names from a setting; blocked text dropped; default granularity one story per requirement heading; cache key includes granularity and model; Anthropic Claude confirmed; laptop hosting; allowed root `brain/requirements/`; service identity deferred (NFR-09); Confluence fake-tested only; first run is the spec itself, not started until plan review |
+| 0.7 | 2026-11-16 | Output goes to a `brain/` folder at the repo root. Publication commits directly to `main` for now (superseded by v0.8; FR-GH-02/03 rewritten). `job_id` and `published_at` moved out of rendered files (FR-TRC-01, 7.2, 7.4). Confluence downgraded to S, with the seam built in v1 (FR-SRC-05). Open items A11–A17 added |

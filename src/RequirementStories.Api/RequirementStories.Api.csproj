@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\RequirementStories.Application\RequirementStories.Application.csproj" />
+    <ProjectReference Include="..\RequirementStories.Infrastructure\RequirementStories.Infrastructure.csproj" />
+    <ProjectReference Include="..\RequirementStories.Parsing\RequirementStories.Parsing.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>

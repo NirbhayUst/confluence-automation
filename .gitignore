@@ -1,0 +1,11 @@
+.superpowers/
+bin/
+obj/
+.vs/
+*.user
+*.db
+.stage-*/
+.backup-*/
+web/node_modules/
+web/dist/
+web/.angular/
