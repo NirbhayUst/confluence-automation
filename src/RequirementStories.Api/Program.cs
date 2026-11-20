@@ -68,6 +68,17 @@ builder.Services.AddScoped(sp => new JobRunner(
     Path.GetFullPath(settings.OutputRoot)));
 builder.Services.AddSingleton<JobService>();
 
+// FR-SRC-05, FR-SRC-08: the Confluence MCP client. The server process starts on first use, so nothing runs while
+// schedules are off. With no command configured, every call fails with a clear message (NotConfiguredMcpClient).
+builder.Services.AddSingleton<IMcpClient>(_ => settings.ConfluenceCommand.Length == 0
+    ? new NotConfiguredMcpClient()
+    : new ConfluenceMcpClient(new StdioMcpClient(
+        new ProcessMcpTransport(settings.ConfluenceCommand, settings.ConfluenceArgs),
+        TimeSpan.FromSeconds(60))));
+builder.Services.AddScoped<IPublishedHashStore, EfPublishedHashStore>();
+builder.Services.AddScoped<JobRunnerFactory>();
+builder.Services.AddHostedService<ScheduledRunService>();
+
 var app = builder.Build();
 
 app.UseExceptionHandler();

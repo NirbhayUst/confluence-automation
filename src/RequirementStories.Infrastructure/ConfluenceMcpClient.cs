@@ -5,9 +5,12 @@ namespace RequirementStories.Infrastructure;
 
 // FR-SRC-05, FR-SRC-09: maps the two Confluence tools of mcp-atlassian onto IMcpClient. The tool names and their
 // arguments are the server's own; they are fixed here and confirmed by the Task 5 capture.
-public sealed class ConfluenceMcpClient(StdioMcpClient mcp) : IMcpClient
+public sealed class ConfluenceMcpClient(StdioMcpClient mcp) : IMcpClient, IAsyncDisposable
 {
     private const int SearchLimit = 50;
+
+    // Review focus 4: disposing the client stops the server process.
+    public async ValueTask DisposeAsync() => await mcp.DisposeAsync();
 
     public async Task<IReadOnlyList<McpPageSummary>> ListPagesAsync(string space, CancellationToken ct)
     {

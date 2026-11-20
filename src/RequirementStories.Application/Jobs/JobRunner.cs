@@ -14,7 +14,9 @@ public sealed record JobRequest(
     Destination Destination,
     string Area,
     string Repo,
-    string BaseBranch);
+    string BaseBranch,
+    // FR-AUT-01: "manual" or "schedule". Recorded on the Job.
+    string Trigger = "manual");
 
 // FR-JOB-01..03, NFR-04: persistence of job state.
 public interface IJobStore
@@ -40,7 +42,7 @@ public sealed class JobRunner(
         var job = new Job(
             request.JobId, JobStatus.Queued, request.Destination, request.Area,
             request.Options.Model, request.Options.TemplateVersion, request.Options.Granularity,
-            DateTimeOffset.UtcNow, null, null, [], [], request.Repo, 0, 0);
+            DateTimeOffset.UtcNow, null, null, [], [], request.Repo, 0, 0, request.Trigger);
         await store.SaveAsync(job, ct);
         job = await MoveAsync(job, JobStatus.Parsing, ct);
 

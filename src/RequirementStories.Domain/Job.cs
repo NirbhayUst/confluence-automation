@@ -40,7 +40,9 @@ public sealed record Job(
     IReadOnlyList<string> PullRequestUrls,
     string? Repository,
     int TokensIn,
-    int TokensOut);
+    int TokensOut,
+    // FR-AUT-01: how the job was started. Defaults to manual so existing constructions still compile.
+    string Trigger = "manual");
 
 // FR-JOB-01, FR-JOB-03: the only legal status moves. Cancellation is allowed only while Queued or Generating.
 public static class JobStatusTransitions
