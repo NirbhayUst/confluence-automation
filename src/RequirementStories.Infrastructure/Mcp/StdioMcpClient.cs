@@ -6,9 +6,9 @@ namespace RequirementStories.Infrastructure;
 // Review focus 4: a call that exceeds the timeout faults the client, so a hung server cannot block later calls.
 public sealed class StdioMcpClient(IMcpTransport transport, TimeSpan callTimeout) : IAsyncDisposable
 {
-    // Ruling (Task 4): pinned to the MCP spec revision this client speaks. Task 5 Step 1 checks it against
-    // mcp-atlassian's initialize reply and records any change in the ledger.
-    private const string ProtocolVersion = "2025-06-18";
+    // Ruling (Task 5): pinned to 2025-11-25, the latest revision the installed mcp-atlassian library reports. The
+    // Task 4 value 2025-06-18 is not listed there, so it is replaced rather than negotiated.
+    private const string ProtocolVersion = "2025-11-25";
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _initialized;

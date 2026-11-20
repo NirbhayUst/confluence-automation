@@ -63,7 +63,8 @@ public sealed class JobRunner(
             }
 
             // FR-SEC-01, A12: a blocked document keeps only its type and location; its text is dropped here.
-            var scan = scanner.Scan(item.PlainText);
+            // FR-SEC-01, A26: scan the text the LLM reads (RawContent when the connector set it, else the plain text).
+            var scan = scanner.Scan(item.RawContent ?? item.PlainText);
             if (scan.Blocked)
             {
                 var where = string.Join("; ", scan.Findings.Select(f => $"{f.Type} at {f.Section}, line {f.Line}"));
