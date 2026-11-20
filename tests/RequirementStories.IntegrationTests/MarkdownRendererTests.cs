@@ -51,8 +51,10 @@ public class MarkdownRendererTests
     {
         var file = new MarkdownRenderer().Render(Set(), Context);
 
-        var expected = File.ReadAllText(GoldenPath(), Encoding.UTF8);
-        file.Content.Should().Be(expected);
+        // Ruling (Task 0): core.autocrlf checks the golden file out with CRLF; the renderer emits LF. Compare with
+        // line endings normalised so the test is platform-neutral. Renderer output is unchanged (FR-MD-04).
+        var expected = File.ReadAllText(GoldenPath(), Encoding.UTF8).Replace("\r\n", "\n");
+        file.Content.Replace("\r\n", "\n").Should().Be(expected);
     }
 
     [Fact]

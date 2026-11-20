@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Document | Specification for Spec-Driven Development (SDD) |
-| Version | 0.8 (Draft) |
-| Date | 2026-11-16 |
+| Version | 0.9 (Approved for Phase 2) |
+| Date | 2026-11-19 |
 | Owner | Vivekanand (UST) |
-| Status | Draft — open items listed in Section 15 |
+| Status | v0.9 approved by the owner on 2026-11-20 for Phase 2 scope (live Confluence, Ollama summaries, automated runs). Open items in Section 15 |
 
 ---
 
@@ -16,7 +16,7 @@ Build a web application that reads requirement documents, produces structured **
 
 The process is automatic: the application takes the documents, produces summaries in User Story format, and creates the Markdown files. The files go either to a local output folder or to `brain/` in this repository. When publishing to `brain/`, the application creates one branch from `main` and one pull request per source document; a reviewer merges each pull request in GitHub. The application never merges and performs no review step itself.
 
-Phase 1 reads documents from the local machine. Phase 2 replaces the local source with **Confluence**, accessed through a **Confluence MCP server**, without changing the core pipeline.
+Phase 1 reads documents from the local machine. Phase 2 (v0.9) adds **Confluence** as a live source. The application connects to a **Confluence MCP server** as an MCP client, lists the pages in allow-listed spaces, and reads their content. Summaries are produced by a **free LLM** only. In v0.9 the output is a summary (summary, key points, open questions) and no user stories are generated (A24). The whole run can be **automated** on a schedule. The core pipeline is otherwise unchanged, and every publication still goes through a pull request that a human merges.
 
 ## 2. Goals
 
@@ -26,12 +26,14 @@ Phase 1 reads documents from the local machine. Phase 2 replaces the local sourc
 - G3. Write the generated stories as `.md` files to a local output folder, or open one pull request per document that adds them under `brain/` (branch from `main`).
 - G4. Keep the source-to-output link so re-running the pipeline updates files instead of duplicating them.
 - G5. Be built so the source connector (local / Confluence) is swappable.
+- G6. (v0.9) Read live Confluence pages through a Confluence MCP connector and summarise them into User Stories with a free LLM. The rule-based generator stays in the code but is not used.
+- G7. (v0.9) Run the whole process unattended on a schedule. A person still reviews and merges each pull request.
 
 ## 3. Glossary
 
 | Term | Meaning |
 |---|---|
-| Requirement Document (RD) | Source document describing business or functional requirements (DOCX, PDF, MD, TXT, HTML in v1; Confluence page in Phase 2) |
+| Requirement Document (RD) | Source document describing business or functional requirements (DOCX, PDF, MD, TXT, HTML in v1; Confluence page, live from v0.9) |
 | Source Item | A normalized representation of one RD, regardless of origin |
 | User Story | A statement in the form "As a <role>, I want <capability>, so that <benefit>" with acceptance criteria |
 | Story Set | All User Stories generated from one Source Item |
@@ -82,8 +84,12 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | FR-SRC-02 | M | The system shall list all supported files in a registered source (recursively, configurable). | Listing shows file name, relative path, size, last-modified date, and type. Unsupported files are listed as "skipped" with reason. |
 | FR-SRC-03 | M | The system shall support file types: `.docx`, `.pdf`, `.md`, `.txt`, `.html`. | Each type produces a Source Item with extracted text. Unsupported types are skipped with a reason. |
 | FR-SRC-04 | S | The system shall let the user select individual documents (or a folder) to process. | Only selected items are sent to the generator. |
-| FR-SRC-05 | S | The system shall support a **Confluence** source via a Confluence MCP server. Not required for v1 delivery, but v1 must be built so adding it needs no rework. | In v1: `ConfluenceMcpSource` implements `IRequirementSource` and is tested against a fake MCP server; no live connection is required. Confluence spaces/pages are listed and fetched through the connector interface; no change to downstream pipeline. |
+| FR-SRC-05 | M | (v0.9) The system shall read **Confluence** pages live through a **Confluence MCP connector**. The application is an MCP client: it connects to the configured MCP server, lists the pages in the configured spaces, and fetches page content. | Given a configured server and an allow-listed space, a job lists its pages and fetches the selected ones. A connection failure or a missing tool is reported with a clear message and fails only that job. Tested against a fake MCP server in CI and against the real server in a manual smoke test. |
 | FR-SRC-06 | M | The source layer shall be implemented behind an interface (`IRequirementSource`) with `ListItemsAsync` and `GetItemAsync`. | Adding a Confluence connector requires no changes to parser, generator, renderer, or publisher code. |
+| FR-SRC-07 | M | (v0.9) Confluence spaces are an allow-list in settings, the same rule as FR-SRC-01 (see A19). A space not on the list is rejected. | A fetch or list request for a space not on the list returns a validation error. |
+| FR-SRC-08 | M | (v0.9) The MCP connection uses the transport the owner configures: **stdio** (a local server process) or **streamable HTTP** (a remote server). | Both transports pass the same contract tests against the fake server. |
+| FR-SRC-09 | M | (v0.9) The MCP tool names (list pages, get page) and the connection settings are configuration, not code. A different server needs no code change. | Changing the tool names in settings changes the calls without a rebuild. |
+| FR-SRC-10 | M | (v0.9) A user can give a Confluence page by its full URL, and the system summarises that page through the MCP connector. The page's space must be on the allow-list (FR-SRC-07), and that check happens before the page is read. Bare page IDs and short links are not accepted. | A full URL for a page in an allowed space produces a summary file. A URL for any other space is rejected with no MCP call. |
 
 ### 5.2 Parsing and Normalization
 
@@ -101,6 +107,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 |---|---|---|---|
 | FR-SEC-01 | M | Before any text is sent to the LLM, the system shall scan for sensitive identifiers (SSN, Aadhaar, PAN, passport numbers, driver's licence numbers, credit card numbers, patient record markers). | A detected match blocks the document from generation and marks it "Blocked — sensitive data detected" with location (section, line) but **does not display or store the matched value**. |
 | FR-SEC-02 | M | The user may override a block only by removing the content from the source document and re-running. No override in v1. | Override option does not exist in UI or API. |
+| FR-SEC-03 | M | (v0.9) Page text sent to a **cloud** LLM provider leaves the company network. Cloud providers are used only when the owner enables one in settings, and the settings screen shows a warning first. Ollama (local) is the default. | With default settings, no text goes to a cloud provider. Enabling one requires the setting, and the warning is shown. |
 
 > Note: the detector must mask matched values in all logs, UI, and API responses (only type and location are shown).
 
@@ -108,19 +115,22 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 
 | ID | Pri | Requirement | Acceptance Criteria |
 |---|---|---|---|
-| FR-GEN-01 | M | The system shall generate a **Story Set** per Source Item using an LLM (Claude via the Anthropic API; model name configurable). | Generation runs asynchronously; progress is visible in the UI. |
-| FR-GEN-02 | M | Each story shall contain: `Id` (e.g., `US-<SourceShortId>-<nn>`), `Title`, `Role`, `Capability`, `Benefit`, `AcceptanceCriteria[]` (Given/When/Then), `Priority` (MoSCoW), `Assumptions[]`, `OpenQuestions[]`, `SourceReferences[]` (section names). | All fields present; `AcceptanceCriteria` has at least one item per story. |
+| FR-GEN-01 | M | (v0.9) The system shall generate a **summary** per Source Item with a free LLM (FR-GEN-08): a summary, key points, and open questions. No user stories are generated in v0.9 (A24). There is no per-job choice of generator, because choosing per run is manual work. | Generation runs asynchronously; progress is visible in the UI. |
+| FR-GEN-02 | M | (Story output; not used in v0.9, see A24.) Each story shall contain: `Id` (e.g., `US-<SourceShortId>-<nn>`), `Title`, `Role`, `Capability`, `Benefit`, `AcceptanceCriteria[]` (Given/When/Then), `Priority` (MoSCoW), `Assumptions[]`, `OpenQuestions[]`, `SourceReferences[]` (section names). | All fields present; `AcceptanceCriteria` has at least one item per story. |
 | FR-GEN-03 | M | Generator output shall be **structured JSON** validated against a JSON Schema. Invalid output triggers one automatic retry with the validation errors appended, then is marked "Failed". | No invalid JSON is rendered or published. |
 | FR-GEN-04 | M | The generator shall not invent requirements. Content not supported by the source shall be placed in `OpenQuestions[]` instead of `AcceptanceCriteria[]`. | Prompt contains this rule; test fixtures verify it. |
 | FR-GEN-05 | S | The user can select a prompt template and a target story granularity (e.g., "one story per requirement" or "one per feature"). Default: one story per requirement heading. | Template and granularity are stored with the Job. |
 | FR-GEN-06 | S | The generator records token usage and estimated cost per Job. | Job detail shows input/output tokens. |
 | FR-GEN-07 | M | Generation is idempotent per (SourceId, ContentHash, TemplateVersion, Granularity, Model): re-running with unchanged input returns the existing Story Set unless the user forces regeneration. | Cache hit is visible in the job log. |
+| FR-GEN-08 | M | (v0.9) The `llm` generator uses a free model. Providers: **Ollama** (local; the default, no text leaves the host) and, as opt-in cloud options, free-tier APIs (Groq, Google Gemini, OpenRouter `:free` models). Provider and model are settings (A3). | Each provider sits behind one interface; switching provider needs no pipeline change. A cloud provider is used only when the setting names it. Output passes the same schema validation as FR-GEN-03. |
+| FR-GEN-09 | M | (v0.9) The rule-based generator stays in the code, unchanged, but is not registered or called by any job. Retiring it is a later decision. | Its existing tests pass with no edits. |
+| FR-GEN-10 | M | (v0.9) The summary contains only what the source states. Key points and open questions come from the document, and anything unsupported goes to open questions. Output is schema-validated (FR-GEN-03) and idempotent (FR-GEN-07). | The prompt states the rule. The schema rejects story fields. A repeated run with unchanged input returns the cached summary. |
 
 ### 5.5 Markdown Rendering and Output
 
 | ID | Pri | Requirement | Acceptance Criteria |
 |---|---|---|---|
-| FR-MD-01 | M | Each Source Item produces one Markdown file containing its Story Set, using the template in Section 7.4. | File renders correctly on GitHub (checked by preview). |
+| FR-MD-01 | M | Each Source Item produces one Markdown file containing its Story Set or summary, using the template in Section 7.4 (stories) or 7.5 (summary, v0.9). | File renders correctly on GitHub (checked by preview). |
 | FR-MD-02 | M | Each file begins with YAML front matter (Section 7.2). | Front matter parses as valid YAML. |
 | FR-MD-03 | M | File names are deterministic: `brain/userstories/<area>/<slug-of-title>--<shortHash>.md` (see 7.1 and 7.3). | Same input always produces the same path. |
 | FR-MD-04 | M | Rendering is deterministic: same input → byte-identical output. | Unit test compares output with golden file. |
@@ -150,6 +160,15 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | FR-TRC-02 | M | On re-run, the system compares `ContentHash` of each source with the last published hash and flags items as **New**, **Changed**, **Unchanged**, or **Removed**. | Status shown in source list. |
 | FR-TRC-03 | S | "Removed" sources produce a deprecation note in the existing Markdown; files are not deleted automatically. | No file deletion occurs in v1. |
 
+### 5.7a Automated Runs (v0.9)
+
+| ID | Pri | Requirement | Acceptance Criteria |
+|---|---|---|---|
+| FR-AUT-01 | M | A **schedule** per source runs a Job at a set interval (for example, daily) without user action. "Run now" stays available. Schedules are off by default. | A schedule fires a Job, and the Job records its trigger as `schedule` or `manual`. |
+| FR-AUT-02 | M | A scheduled run uses the same pipeline and destination rules as a manual run. For destination `brain`, it still opens one PR per document and never merges (FR-GH-03). | A scheduled run with a changed page opens a PR. No code path merges it. |
+| FR-AUT-03 | M | A run finds the pages whose ContentHash changed (FR-TRC-02). Unchanged pages cause no LLM call and no commit. | Re-running with no changes makes zero LLM calls and opens no PR. |
+| FR-AUT-04 | M | Each automated run records start, end, trigger, and the outcome per page. One failed page does not stop the others (FR-PRS-05). | The Job report shows the per-page outcome. |
+
 ### 5.8 Jobs, Logs, and Settings
 
 | ID | Pri | Requirement | Acceptance Criteria |
@@ -158,7 +177,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | FR-JOB-02 | M | Job detail shows per-document result, errors, token usage, and PR link. | Visible in UI and via API. |
 | FR-JOB-03 | S | Jobs can be cancelled while Queued or Generating. | Cancelled jobs do not publish. |
 | FR-CFG-01 | M | Settings screen manages: source paths, local output folder, GitHub repo/branch, LLM model, token budget, template version. | Changes are validated and audited. |
-| FR-CFG-02 | M | Secrets (GitHub token, Anthropic API key, Confluence token) are stored in environment variables or a secret store, never in source control or the browser. | Secrets absent from `appsettings.json` in repo. |
+| FR-CFG-02 | M | Secrets (GitHub token, LLM provider API keys, Confluence MCP token) are stored in environment variables or a secret store, never in source control or the browser. | Secrets absent from `appsettings.json` in repo. |
 
 ## 6. Non-Functional Requirements
 
@@ -258,6 +277,28 @@ status: published | deprecated
 | US-<shortHash>-01 | 3.2 Login | Must |
 ```
 
+### 7.5 Summary Document Template (v0.9)
+
+Used when the output is a summary (A24). The front matter is the same as 7.2.
+
+```markdown
+# <Source document title>
+
+> Source: `<source_location>` · Hash: `<short source_hash>`
+
+## Summary
+
+<2–5 sentences, only what the source states.>
+
+## Key Points
+
+- <point>
+
+## Open Questions
+
+- <question, or "None">
+```
+
 ## 8. Architecture
 
 ### 8.1 Technology Stack
@@ -271,7 +312,8 @@ status: published | deprecated
 | DOCX parsing | DocumentFormat.OpenXml | |
 | PDF parsing | PdfPig (or PDFsharp) for text extraction | Scanned PDFs (OCR) out of scope v1 |
 | HTML parsing | AngleSharp | |
-| LLM | Anthropic API via official SDK or typed HttpClient | Model ID configurable |
+| LLM (rule-based is the default generator) | Ollama local HTTP API (default); free-tier cloud APIs (Groq, Gemini, OpenRouter) opt-in via typed HttpClient | Provider and model ID configurable (FR-GEN-08) |
+| MCP client | Official MCP C# SDK or a minimal JSON-RPC client; stdio and streamable HTTP transports | Used only for Confluence (FR-SRC-05 to 09) |
 | GitHub | Octokit.net, GitHub App or fine-grained PAT | |
 | JSON Schema | JsonSchema.Net | For generator output validation |
 | Testing | xUnit, FluentAssertions, Playwright (Angular E2E), Testcontainers optional | |
@@ -339,13 +381,24 @@ public interface ISensitiveDataScanner
 }
 ```
 
-### 8.5 Confluence MCP Integration (Phase 2; seam built in v1)
+### 8.5 Confluence MCP Integration (v0.9, live)
 
-- A `ConfluenceMcpSource : IRequirementSource` calls the Confluence MCP server's tools to list pages in a space and fetch page content (storage format or Markdown).
-- The connector converts the page body to `PlainText` and `Sections[]` using the same normalizer as HTML.
+- The application is an **MCP client**. It opens one connection to the configured Confluence MCP server, over stdio or streamable HTTP (FR-SRC-08).
+- `ConfluenceMcpSource : IRequirementSource` calls the server's list and get tools (names configured, FR-SRC-09) to list pages in allow-listed spaces and fetch page content.
+- The connector always fetches the Confluence storage format (`convert_to_markdown` false). It is used for the content hash and for `Sections[]`, built with the HTML normalizer.
+- Routing (owner, 2026-11-20; A26): if the storage text is 20,000 characters or fewer, the LLM reads the storage text as it is, macros included. If it is longer, the connector fetches the Markdown version (`convert_to_markdown` true) and the LLM reads that instead. Nothing is removed or checked first, so macro content is not skipped (A21 closed).
+- The sensitive scan (FR-SEC-01) runs on the text the LLM would read. A blocked page is never sent to the LLM. Redaction is not used.
 - `SourceId` = Confluence page ID; `SourceLocation` = page URL; `ContentHash` = hash of the body, not of the page metadata.
-- MCP server connection details (command, URL, auth) are configuration only.
-- Attachments on Confluence pages are out of scope v1.
+- Server command or URL, transport, tool names, and allowed spaces are configuration. Credentials come only from environment variables (FR-CFG-02).
+- `IMcpClient` (`ListPagesAsync`, `GetPageAsync`) stays as the seam. CI runs against a fake MCP server; the real server is used only in a manual smoke test.
+- Attachments on Confluence pages are out of scope.
+
+### 8.5a LLM Generators (v0.9)
+
+- The pipeline has one generator: `SummaryGenerator`, which calls `ILlmClient` and validates the output against the summary schema (FR-GEN-10). `StoryGenerator` and `RuleBasedStoryGenerator` stay in the code, unchanged, and are not registered (FR-GEN-09, A24).
+- `StoryGenerator` calls a provider through one interface (`ILlmClient`). Providers in v0.9: Ollama (local HTTP API, default), with optional free-tier cloud providers (Groq, Google Gemini, OpenRouter `:free`).
+- Model choice for Ollama, in order of preference for summarisation: Qwen 3.x in the 9B to 14B range, Mistral Small 3.2, Llama 3.3 8B for machines with limited RAM. Final choice is a settings value; the owner confirms on the first run (A3).
+- Free-tier limits are a constraint: they cap requests per minute and per day, and providers change them without notice. A throttled call waits and retries (NFR-03); if the daily cap is hit, the affected items fail with a reason and the owner can rerun them.
 
 ### 8.6 Project Dependency Rules
 
@@ -380,7 +433,7 @@ For each item (bounded parallelism, default 2):
    Parse ──► Sensitive scan ──► [blocked?] ──► record and skip
                     │
                     ▼
-               Generate (LLM, schema-validated, retry once)
+               Generate (rule-based or LLM, schema-validated, retry once)
                     │
                     ▼
                Persist Story Set
@@ -401,7 +454,8 @@ Job = Published
 |---|---|
 | `Source` | Id, Kind, Name, Root (path or space key), IsEnabled, CreatedAt |
 | `SourceItem` | Id, SourceId, ExternalId, Title, SourceType, Location, ContentHash, PlainText, ExtractedAt |
-| `Job` | Id, Status, Destination (local / brain), CreatedBy, CreatedAt, FinishedAt, TemplateVersion, Granularity, Model, TokensIn, TokensOut |
+| `Job` | Id, Status, Destination (local / brain), Trigger (manual / schedule), Generator (rule-based / llm), CreatedBy, CreatedAt, FinishedAt, TemplateVersion, Granularity, Model, TokensIn, TokensOut |
+| `Schedule` | Id, SourceId, IntervalHours, Destination, Generator, Model, IsEnabled, LastRunAt, NextRunAt |
 | `JobItem` | Id, JobId, SourceItemId, Result (Generated/Blocked/Failed/Cached), ErrorMessage |
 | `StorySet` | Id, SourceItemId, JobId, Status (Generated/Published/Failed), Summary, CreatedAt |
 | `UserStory` | Id, StorySetId, Order, Title, Role, Capability, Benefit, Priority, AcceptanceCriteria (JSON), Assumptions (JSON), OpenQuestions (JSON), SourceRefs (JSON) |
@@ -416,6 +470,7 @@ Base path: `/api/v1`
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/sources` | List configured sources |
+| POST | `/summaries` | (v0.9) Summarise one Confluence page given its full URL (FR-SRC-10) |
 | POST | `/sources` | Register a source (local path) |
 | GET | `/sources/{id}/items` | List documents with change status (New/Changed/Unchanged/Removed) |
 | POST | `/jobs` | Create a job for selected item IDs (body: `{ itemIds[], forceRegenerate, granularity, templateVersion, destination }`); the job runs to publication or local write |
@@ -433,7 +488,7 @@ Errors follow RFC 7807 (`application/problem+json`). Error responses never inclu
 ## 12. Security and Compliance
 
 1. **Sensitive data**: FR-SEC-01 applies to every text path, including logs, exceptions, prompts, and stored LLM outputs.
-2. **Secrets**: GitHub credentials, Anthropic key, and Confluence token come from environment variables or a secret manager. Never committed.
+2. **Secrets**: GitHub credentials, LLM provider keys, and the Confluence MCP token come from environment variables or a secret manager. Never committed.
 3. **Least privilege**: GitHub token limited to `contents: write` and `pull_requests: write` on this repository only.
 4. **Data sent to the LLM**: only the text of selected documents plus the prompt. No credentials, no user profile data.
 5. **Input safety**: documents are untrusted. Parsers enforce size limits (default 25 MB per file) and do not execute macros or embedded content.
@@ -463,7 +518,8 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 | M3 — Generation | Prompt template, schema validation, retry, Story Set persistence, job status | Story Sets generated from samples with schema-valid output |
 | M4 — Publish | Markdown renderer, local output writer, GitHub publisher (branch and PR per document under `brain/`), change detection | Sample set appears as one PR per document under `brain/` |
 | M5 — Hardening | Retries, restart resilience, logging, security checks, docs | NFRs verified |
-| M6 — Confluence (Phase 2) | `ConfluenceMcpSource` through MCP | Same job runs from a Confluence space with no pipeline changes |
+| M6 — Confluence live (v0.9) | `ConfluenceMcpSource` through a live MCP connection, with allow-listed spaces | Same job runs from a Confluence space with no pipeline changes; manual smoke test passes against the real server |
+| M7 — Free LLM and automation (v0.9) | `LlmStoryGenerator` with Ollama (default) and optional free-tier providers; scheduled runs (FR-AUT) | Confluence space summarised unattended into one PR per changed page; the rule-based tests pass unedited, and the LLM is the only generator used by jobs |
 
 ## 15. Assumptions and Open Questions
 
@@ -471,15 +527,15 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 |---|---|---|---|
 | A1 | Target `brain/` folder structure and area names | `brain/userstories/<area>/`; area names come from a setting (owner, v0.8) | BA lead |
 | A2 | Human check before content reaches `brain/` | v0.8 (owner): the application opens one PR per source document; the owner approves the spec and story format and merges each PR. The application never merges. | Owner |
-| A3 | LLM provider | Anthropic Claude via API (confirmed by owner, v0.8) | Architect |
+| A3 | LLM provider | v0.9 proposal: Ollama locally (default), free-tier cloud APIs as opt-in. This replaces the Anthropic choice the owner confirmed in v0.8, so the owner must confirm the change. Model: Qwen 3.x 9B–14B preferred (verify on sample documents) | Owner, Architect |
 | A4 | Hosting | Developer laptop for v1 (confirmed by owner, v0.8) | Infra |
 | A5 | Language of documents | English; other languages out of scope | BA lead |
 | A6 | Scanned PDFs | Not supported (no OCR) | BA lead |
 | A7 | Story granularity default | One story per distinct requirement heading (confirmed by owner, v0.8) | BA lead |
-| A8 | Confluence MCP server | Exists or will be provided; tool names to be confirmed | Platform team |
+| A8 | Confluence MCP server | Owner names the server, transport (stdio or streamable HTTP), auth, and the list and get tool names. The client is built and fake-tested first; the live smoke test needs this | Owner, Platform team |
 | A9 | Authentication | Internal use only; no SSO in v1 | Security |
 | A10 | Is customer or personal data present in requirement documents? | Assumed no; if yes, FR-SEC-01 blocks and policy review is needed | Compliance |
-| A11 | Confluence scope in v1 | Build the `IRequirementSource` seam and `ConfluenceMcpSource` tested against a fake MCP server; no live connection in v1 (confirmed by owner, v0.8; live connection later) | Owner |
+| A11 | Confluence scope | **Superseded by v0.9:** live connection is in scope (owner request, 2026-11-19). The v0.8 text is kept in the change log | Owner |
 | A12 | Blocked documents: keep or drop their text (FR-SEC-01 vs NFR-13) | Drop the text when a document is blocked; keep only type and location (confirmed by owner, v0.8) | Compliance |
 | A13 | Location of the shared normalizer used by Confluence (Section 8.5 vs 8.6) | Move the normalizer to Application so Infrastructure does not reference Parsing | Architect |
 | A14 | Generation cache key (FR-GEN-07) | Include granularity and model in the key, and store granularity on the Job (confirmed by owner, v0.8) | BA lead, Architect |
@@ -487,6 +543,14 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 | A16 | Allowed root folders for local sources (FR-SRC-01) | Allow-list; v1 is `brain/requirements/` of this repository (owner, v0.8); reject paths outside it | Security |
 | A17 | Two open PRs changing the same file | Owner decision (v0.8): the latest PR is the one to merge. The application does not close older PRs; it reports them as superseded, and the owner closes them | Owner |
 | A18 | First-run input | The spec itself, read from `brain/requirements/` (owner, v0.8). The run does not start until the plan is reviewed. The copy in `brain/requirements/` differs from the root spec; sync it before the run | Owner |
+| A19 | Confluence spaces in scope | Allow-list in settings (FR-SRC-07). Owner, 2026-11-19: both the owner's personal space and the PM space are allowed. Keys are kept in settings, not in this document. The first run uses PM | Owner |
+| A20 | Free LLM data policy | Ollama keeps text on the host and is the default. Free cloud tiers may use submitted data for model training or have weaker data terms; using one needs compliance sign-off (A10) | Compliance |
+| A21 | Confluence macro content | Closed 2026-11-20 (owner): the LLM reads the raw storage format, so macro content is sent as it is. No macro check is run | Owner |
+| A22 | Automated publication | Scheduled runs open PRs and never merge (FR-GH-03). The owner reviews and merges each PR | Owner |
+| A23 | Free LLM quality and limits | Quality is checked on the synthetic fixtures (Section 13) before first use. Free-tier caps and model changes are not controlled by us; a daily cap failure is reported per item, not retried indefinitely | Architect |
+| A24 | Output in v0.9 | Summary only: summary, key points, open questions (7.5). No user stories are generated, per the owner's request of 2026-11-19. Story code (`StoryGenerator`, 7.4) is kept and unwired | Owner |
+| A25 | Long pages | Text sent to the LLM over 60,000 characters fails with a reason in v0.9. Chunked summaries (FR-PRS-03) are deferred. Token use is measured on the first run. Accepted by the owner, 2026-11-20 | Owner, Architect |
+| A26 | Input routing and sensitive pages | Storage text of 20,000 characters or fewer is sent as it is, macros included. Longer pages are sent as Markdown. Pages with sensitive data are blocked and never sent to the LLM (FR-SEC-01); redaction is not used. Owner, 2026-11-20 | Owner |
 
 ## 16. Acceptance Test Scenarios (Given / When / Then)
 
@@ -497,7 +561,10 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 5. **Changed source**: Given a published document edited in the source folder, when a new job runs, then status is Changed and a new PR updates the existing file path on its own branch.
 6. **Atomic publish**: Given the GitHub API fails on the third file, when publishing, then no branch or PR is left behind for that document and the job status is Failed.
 7. **Deterministic render**: Given the same Story Set rendered twice, then the output is byte-identical.
-8. **Confluence swap (Phase 2)**: Given the Confluence source is selected, when a page is processed, then the same pipeline produces the same Markdown structure as for a local document.
+8. **Confluence live (v0.9)**: Given an allow-listed space on the configured MCP server, when a scheduled run finds a changed page, then a Story Set is generated, the Markdown file is updated, and one PR is opened on a new branch. Nothing is merged.
+9. **Free LLM unavailable**: Given Ollama is not running, when a Job runs, then its items are marked Failed with a reason, nothing is written for them, and the Job still completes.
+10. **Rule-based code kept**: Given the rule-based test suite, when it runs, then it passes with no edits, and no Job calls the rule-based generator.
+11. **Summary output (v0.9)**: Given a Confluence page, when a job runs, then the written file has a Summary, Key Points, and Open Questions section (7.5) and no user story sections.
 
 ## 17. Spec-Driven Development Workflow
 
@@ -533,5 +600,8 @@ docs/
 | 0.4 | 2026-11-05 | Added technical details: .NET 10 API, Angular 20 UI, solution scaffold, endpoint status, local development setup, conventions |
 | 0.5 | 2026-11-05 | Removed scaffold, endpoint status, and local setup/installation details; kept technology stack, dependency rules, and conventions |
 | 0.6 | 2026-11-05 | Removed direct-commit option (FR-GH-03). Added local output folder and per-job destination (FR-OUT-01 to FR-OUT-04). `brain` publication stays PR-only; a reviewer merges |
+| 0.9 (rev. 2026-11-20b) | 2026-11-20 | Input routing by size: storage text up to 20,000 characters goes raw, longer pages go as Markdown (8.5, A26). Pages with sensitive data stay blocked, no redaction (FR-SEC-01, A26). Text over 60,000 characters fails with a reason (A25) |
+| 0.9 (rev. 2026-11-20) | 2026-11-20 | The LLM reads the raw Confluence storage format (`convert_to_markdown` false); macros are not removed (8.5, A21 closed). Pages over 60,000 characters fail with a reason in v0.9 (A25) |
+| 0.9 | 2026-11-19 | Phase 2 now in scope. Live Confluence through an MCP client, allow-listed spaces, transport and tool names as configuration (FR-SRC-05 to 09; 8.5; A8, A11 superseded). LLM is the only generator used by jobs, Ollama default (FR-GEN-01, 08; 8.5a; FR-SEC-03; A3 proposed for owner confirmation). Rule-based generator kept in code and unwired (FR-GEN-09). Output is a summary, not user stories (FR-GEN-10, 7.5, A24). Scheduled automated runs, PR-only (FR-AUT-01 to 04). New open items A19–A23. Scenarios 8–10 and milestones M6–M7 updated |
 | 0.8 | 2026-11-16 | Owner decisions: publication is one branch and PR per source document (FR-GH-02/03/05/07 restored to PR mode); area names from a setting; blocked text dropped; default granularity one story per requirement heading; cache key includes granularity and model; Anthropic Claude confirmed; laptop hosting; allowed root `brain/requirements/`; service identity deferred (NFR-09); Confluence fake-tested only; first run is the spec itself, not started until plan review |
 | 0.7 | 2026-11-16 | Output goes to a `brain/` folder at the repo root. Publication commits directly to `main` for now (superseded by v0.8; FR-GH-02/03 rewritten). `job_id` and `published_at` moved out of rendered files (FR-TRC-01, 7.2, 7.4). Confluence downgraded to S, with the seam built in v1 (FR-SRC-05). Open items A11–A17 added |
