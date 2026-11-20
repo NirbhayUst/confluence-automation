@@ -450,6 +450,8 @@ Job = Published
 
 ## 10. Data Model (Summary)
 
+Schedules are configuration in v0.9; persisting them is deferred (FR-AUT-01).
+
 | Entity | Key Fields |
 |---|---|
 | `Source` | Id, Kind, Name, Root (path or space key), IsEnabled, CreatedAt |

@@ -29,7 +29,26 @@ public sealed record AppSettings
 
     // NFR-04: the SQLite file that holds jobs.
     public string DatabasePath { get; init; } = "requirement-stories.db";
+
+    // FR-GEN-08: the local LLM. Ollama is the default and needs no key.
+    public string OllamaBaseUrl { get; init; } = "http://localhost:11434";
+    public string OllamaModel { get; init; } = "qwen3:8b";
+
+    // FR-SRC-05, FR-SRC-08, FR-SRC-09: the MCP server command and arguments. The token is never here;
+    // the server reads CONFLUENCE_API_TOKEN from the environment (FR-CFG-02).
+    public string ConfluenceCommand { get; init; } = string.Empty;
+    public IReadOnlyList<string> ConfluenceArgs { get; init; } = ["--read-only"];
+
+    // FR-SRC-07, A19: the allow-list of Confluence space keys. The owner sets these in user configuration.
+    public IReadOnlyList<string> ConfluenceSpaces { get; init; } = [];
+
+    // FR-AUT-01: schedules are off by default and live in configuration in v0.9.
+    public bool SchedulesEnabled { get; init; } = false;
+    public IReadOnlyList<ScheduleSettings> Schedules { get; init; } = [];
 }
+
+// FR-AUT-01: one scheduled run per space.
+public sealed record ScheduleSettings(string Name, string Space, int IntervalHours, string Destination);
 
 // FR-CFG-02: secrets come only from environment variables, never from configuration files.
 public static class EnvironmentSecrets
