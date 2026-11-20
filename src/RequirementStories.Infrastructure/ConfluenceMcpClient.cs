@@ -24,6 +24,11 @@ public sealed class ConfluenceMcpClient(StdioMcpClient mcp) : IMcpClient, IAsync
         var text = await mcp.CallToolAsync("confluence_search", args, ct);
         var items = JsonNode.Parse(text)?.AsArray() ?? [];
 
+        // Reviewer finding 8: a search that fills its limit may have more pages. Listing is not paginated in v0.9, so a
+        // full result is an error, not a silent cut.
+        if (items.Count >= SearchLimit)
+            throw new McpToolException($"the space has {SearchLimit} or more pages; listing is capped at {SearchLimit} in v0.9 and would be truncated");
+
         return items
             .OfType<JsonObject>()
             .Select(item => new McpPageSummary(
@@ -32,6 +37,19 @@ public sealed class ConfluenceMcpClient(StdioMcpClient mcp) : IMcpClient, IAsync
                 Url: item["url"]!.GetValue<string>(),
                 LastModified: ParseUpdated(item["updated"]!.GetValue<string>())))
             .ToList();
+    }
+
+    // FR-SRC-10: a search by id and space. Its result carries no body, so the page's content is not read here.
+    public async Task<bool> PageIsInSpaceAsync(string pageId, string space, CancellationToken ct)
+    {
+        var args = new JsonObject
+        {
+            ["query"] = $"id = {pageId} AND space = \"{space}\"",
+            ["limit"] = 1,
+            ["spaces_filter"] = space,
+        };
+        var text = await mcp.CallToolAsync("confluence_search", args, ct);
+        return (JsonNode.Parse(text)?.AsArray().Count ?? 0) > 0;
     }
 
     public async Task<McpPage> GetPageAsync(string pageId, bool asMarkdown, CancellationToken ct)

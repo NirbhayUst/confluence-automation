@@ -66,10 +66,14 @@ public sealed class JobRunner(
 
             // FR-SEC-01, A12: a blocked document keeps only its type and location; its text is dropped here.
             // FR-SEC-01, A26: scan the text the LLM reads (RawContent when the connector set it, else the plain text).
-            var scan = scanner.Scan(item.RawContent ?? item.PlainText);
-            if (scan.Blocked)
+            // Reviewer finding 2: scan the plain text and, when the connector set it, the raw text too. Markup can hide a
+            // number from one of them; either one blocks the item.
+            var plainScan = scanner.Scan(item.PlainText);
+            var rawScan = item.RawContent is null ? null : scanner.Scan(item.RawContent);
+            if (plainScan.Blocked || (rawScan?.Blocked ?? false))
             {
-                var where = string.Join("; ", scan.Findings.Select(f => $"{f.Type} at {f.Section}, line {f.Line}"));
+                var findings = rawScan is null ? plainScan.Findings : plainScan.Findings.Concat(rawScan.Findings);
+                var where = string.Join("; ", findings.Select(f => $"{f.Type} at {f.Section}, line {f.Line}"));
                 items.Add(new JobItem(id, JobItemResult.Blocked, $"Blocked: sensitive data detected ({where})"));
                 continue;
             }

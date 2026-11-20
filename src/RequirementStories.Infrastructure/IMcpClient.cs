@@ -8,6 +8,9 @@ public interface IMcpClient
 
     // A26: asMarkdown false returns the storage format (used for the hash and sections); true returns Markdown.
     Task<McpPage> GetPageAsync(string pageId, bool asMarkdown, CancellationToken ct);
+
+    // FR-SRC-07, FR-SRC-10: whether a page lives in a space, answered from search metadata without reading the body.
+    Task<bool> PageIsInSpaceAsync(string pageId, string space, CancellationToken ct);
 }
 
 // What a search returns: enough to list and plan a run, without the body.
@@ -27,5 +30,8 @@ public sealed class NotConfiguredMcpClient : IMcpClient
         throw new NotConfiguredException(Message);
 
     public Task<McpPage> GetPageAsync(string pageId, bool asMarkdown, CancellationToken ct) =>
+        throw new NotConfiguredException(Message);
+
+    public Task<bool> PageIsInSpaceAsync(string pageId, string space, CancellationToken ct) =>
         throw new NotConfiguredException(Message);
 }

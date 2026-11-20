@@ -110,6 +110,7 @@ public sealed class MarkdownRenderer : IMarkdownRenderer
         var slug = Regex.Replace(value.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         if (slug.Length > MaxSlugLength)
             slug = slug[..MaxSlugLength].TrimEnd('-');
-        return slug;
+        // Reviewer finding 10: a title with no ASCII letters or digits still needs a readable name.
+        return slug.Length == 0 ? "untitled" : slug;
     }
 }

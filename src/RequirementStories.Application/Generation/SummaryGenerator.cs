@@ -9,12 +9,17 @@ namespace RequirementStories.Application.Generation;
 public sealed class SummaryGenerator(ILlmClient llm, IStorySetCache cache) : IStoryGenerator
 {
     private const int MaxAttempts = 2;
+    private const int MaxTextCharacters = 60_000;
 
     public async Task<GenerationOutcome> GenerateAsync(SourceItem item, GenerationOptions options, CancellationToken ct)
     {
         var key = StoryCacheKey.From(item, options);
         if (!options.ForceRegenerate && cache.TryGet(key, out var cached) && cached is not null)
             return GenerationOutcome.Success(cached, fromCache: true);
+
+        // A25 (accepted by the owner): text over the limit fails with a reason; chunked summaries are deferred.
+        if ((item.RawContent ?? item.PlainText).Length > MaxTextCharacters)
+            return GenerationOutcome.Failure("the page text is over 60,000 characters; chunked summaries are not in v0.9");
 
         var prompt = SummaryPrompt.Build(item, options);
         string? lastErrors = null;

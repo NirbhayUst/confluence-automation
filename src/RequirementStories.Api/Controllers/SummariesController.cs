@@ -35,13 +35,24 @@ public sealed class SummariesController(
         if (!allowed.Contains(reference.SpaceKey))
             return Problem("space is not on the allow-list (FR-SRC-07)", statusCode: StatusCodes.Status400BadRequest);
 
+        // Reviewer finding 7: the URL names the space, but the page may live elsewhere. Check the page's real space
+        // with a search that returns no body, before any content is read.
+        if (!await mcp.PageIsInSpaceAsync(reference.PageId, reference.SpaceKey, ct))
+            return Problem("the page is not in the space named in its URL (FR-SRC-07)", statusCode: StatusCodes.Status400BadRequest);
+
         var source = new ConfluenceMcpSource(mcp, reader, allowed);
         var options = new GenerationOptions("1.0", Granularity.PerRequirementHeading, settings.OllamaModel, ForceRegenerate: false);
         var jobId = Guid.NewGuid().ToString("N");
+
+        // Reviewer finding 3: the run does not follow the HTTP request. A client that disconnects does not leave the job
+        // half-finished, and a slow model fails the item with a reason instead of hanging the job.
         var job = await runners.Create(source).RunAsync(
             new JobRequest(jobId, [reference.PageId], options, Destination.Local, settings.Area, settings.GitHubRepo, settings.GitHubBranch, "manual"),
-            ct);
+            CancellationToken.None);
 
-        return Accepted(new { id = job.Id, status = job.Status.ToString() });
+        // Reviewer finding 9: answer with the outcome. 422 when the summary was not written.
+        return job.Status == JobStatus.Published
+            ? Ok(new { id = job.Id, status = job.Status.ToString() })
+            : StatusCode(StatusCodes.Status422UnprocessableEntity, new { id = job.Id, status = job.Status.ToString(), reason = job.FailureReason });
     }
 }

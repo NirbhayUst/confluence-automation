@@ -17,6 +17,13 @@ public sealed class ScheduledRunner(IServiceScopeFactory scopes, RuntimeSettings
 
     public async Task RunOnceAsync(ScheduleSettings schedule, CancellationToken ct)
     {
+        // Reviewer ruling challenged: a schedule that asks for another destination must not silently write local output.
+        if (!string.Equals(schedule.Destination, "local", StringComparison.OrdinalIgnoreCase))
+        {
+            log.LogWarning("schedule {Schedule} refused: only the local destination is supported in v0.9", schedule.Name);
+            return;
+        }
+
         await _gate.WaitAsync(ct);
         try
         {
@@ -63,6 +70,14 @@ public sealed class ScheduledRunner(IServiceScopeFactory scopes, RuntimeSettings
                 settings.Area, settings.GitHubRepo, settings.GitHubBranch, Trigger: "schedule");
 
             var job = await services.GetRequiredService<JobRunnerFactory>().Create(source).RunAsync(request, ct);
+
+            // Reviewer finding 5: only a job that published has written its files. A failed or cancelled job leaves the
+            // hashes alone, so its pages are retried on the next run instead of being treated as Unchanged.
+            if (job.Status != JobStatus.Published)
+            {
+                log.LogWarning("schedule {Schedule}: the run did not publish ({Status})", schedule.Name, job.Status);
+                return;
+            }
 
             // FR-TRC-02: record the hash of each page that was written, so the next run sees it as Unchanged.
             foreach (var item in job.Items.Where(i => i.Result is JobItemResult.Generated or JobItemResult.Cached))

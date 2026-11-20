@@ -20,12 +20,25 @@ public sealed class OllamaLlmClient(HttpClient http, string formatSchemaJson) : 
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat") { Content = JsonContent.Create(body) };
-        using var response = await http.SendAsync(request, ct);
+        using var response = await SendOrFailAsync(request, ct);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"local model service returned {(int)response.StatusCode}", null, response.StatusCode);
 
         var payload = await response.Content.ReadFromJsonAsync<JsonObject>(ct)
             ?? throw new InvalidOperationException("empty response from the local model service");
         return payload["message"]!["content"]!.GetValue<string>();
+    }
+
+    // Reviewer finding 3: the client's own timeout is a failure of this item, not a cancellation of the job.
+    private async Task<HttpResponseMessage> SendOrFailAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        try
+        {
+            return await http.SendAsync(request, ct);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new HttpRequestException("the local model call timed out");
+        }
     }
 }

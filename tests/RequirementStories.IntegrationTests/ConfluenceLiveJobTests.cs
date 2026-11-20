@@ -141,6 +141,35 @@ public class ConfluenceLiveJobTests
         host.OnlyMarkdownFile().Should().Be(first);
     }
 
+    // Reviewer finding 2: markup between digit groups hides the card number from a scan of the storage text. The plain
+    // text reads 4111 1111 1111 1111, so the item must still be blocked.
+    [Fact]
+    public async Task Card_number_split_by_markup_is_blocked()
+    {
+        var llm = new CapturingLlm(Summary);
+        using var host = new Host(new FakeMcp(Page("1", "<p>4111 <strong>1111</strong> 1111 1111</p>")), llm);
+
+        var body = await host.PostSummaryBody(PageUrl);
+
+        llm.CallCount.Should().Be(0);
+        host.MarkdownFiles().Should().BeEmpty();
+        body.Should().NotContain("1111");
+    }
+
+    // Reviewer ruling challenged: a schedule that names the brain destination must not silently write local output.
+    [Fact]
+    public async Task Scheduled_run_with_brain_destination_is_refused_and_runs_nothing()
+    {
+        var llm = new CapturingLlm(Summary);
+        using var host = new Host(new FakeMcp(Page("1", "<p>Users sign in.</p>")), llm);
+        var runner = host.Services.GetRequiredService<ScheduledRunner>();
+
+        await runner.RunOnceAsync(new ScheduleSettings("pm-brain", "DEMO", 24, "brain"), CancellationToken.None);
+
+        llm.CallCount.Should().Be(0);
+        host.MarkdownFiles().Should().BeEmpty();
+    }
+
     private static FakePage Page(string id, string body) => new(id, "DEMO", "Login", PageUrl, body);
 
     private sealed record FakePage(string Id, string Space, string Title, string Url, string Body)
@@ -152,6 +181,9 @@ public class ConfluenceLiveJobTests
     {
         private readonly Dictionary<string, FakePage> _pages = pages.ToDictionary(p => p.Id, StringComparer.Ordinal);
         public Dictionary<string, string> Markdown { get; } = new(StringComparer.Ordinal);
+
+        public Task<bool> PageIsInSpaceAsync(string pageId, string space, CancellationToken ct) =>
+            Task.FromResult(_pages.TryGetValue(pageId, out var p) && p.Space == space);
 
         public Task<IReadOnlyList<McpPageSummary>> ListPagesAsync(string space, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<McpPageSummary>>(_pages.Values

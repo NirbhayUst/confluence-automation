@@ -91,6 +91,33 @@ public class ConfluenceMcpClientTests
         args["limit"]!.GetValue<int>().Should().Be(50);
     }
 
+    // Reviewer finding 8: a listing that fills the page limit may be truncated. It must be an error, not a silent cut.
+    [Fact]
+    public async Task Listing_at_the_page_limit_is_an_error_not_silent_truncation()
+    {
+        var items = string.Join(",", Enumerable.Range(1, 50).Select(i =>
+            "{\"id\":\"" + i + "\",\"title\":\"T" + i + "\",\"url\":\"u\",\"updated\":\"2026-11-19 10:00:00 UTC\",\"space\":{\"key\":\"DEMO\"}}"));
+        var (client, _) = Build("[" + items + "]");
+
+        var act = () => client.ListPagesAsync("DEMO", CancellationToken.None);
+
+        await act.Should().ThrowAsync<McpToolException>().WithMessage("*50*");
+    }
+
+    // Reviewer finding 7: the URL path checks the page's real space with a search that returns no body.
+    [Fact]
+    public async Task Page_in_space_check_searches_by_id_and_space_without_reading_the_body()
+    {
+        var (client, transport) = Build("[{\"id\":\"111\"}]");
+
+        var inSpace = await client.PageIsInSpaceAsync("111", "DEMO", CancellationToken.None);
+
+        inSpace.Should().BeTrue();
+        var args = ToolArguments(transport, "confluence_search");
+        args["query"]!.GetValue<string>().Should().Be("id = 111 AND space = \"DEMO\"");
+        transport.Sent.Should().NotContain(s => s.Contains("confluence_get_page"));
+    }
+
     private static (ConfluenceMcpClient client, ToolTransport transport) Build(string toolText)
     {
         var transport = new ToolTransport(toolText);

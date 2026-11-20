@@ -93,4 +93,18 @@ public class SummaryGeneratorTests
         outcome.StorySet.KeyPoints.Should().BeEquivalentTo(new[] { "Email and password" });
         outcome.StorySet.Summary.Should().Be("A login flow.");
     }
+
+    // A25 (accepted): text sent to the LLM over 60,000 characters fails with a reason. Reviewer finding 1.
+    [Fact]
+    public async Task Text_over_60000_characters_fails_with_reason_and_no_llm_call()
+    {
+        var llm = new FakeLlmClient(ValidSummary);
+        var generator = new SummaryGenerator(llm, new InMemoryStorySetCache());
+
+        var outcome = await generator.GenerateAsync(Item(raw: new string('x', 60_001)), Options, CancellationToken.None);
+
+        outcome.Succeeded.Should().BeFalse();
+        outcome.FailureReason.Should().Contain("60,000");
+        llm.CallCount.Should().Be(0);
+    }
 }

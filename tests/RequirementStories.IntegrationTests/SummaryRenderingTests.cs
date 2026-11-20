@@ -42,6 +42,13 @@ public class SummaryRenderingTests
         content.Should().NotContain("## Traceability");
     }
 
+    // Reviewer finding 10: a title with no ASCII letters or digits must not give an empty file name.
+    [Fact]
+    public void Slug_falls_back_when_title_has_no_ascii_letters()
+    {
+        MarkdownRenderer.Slug("日本語").Should().Be("untitled");
+    }
+
     [Fact]
     public void Summary_layout_is_deterministic()
     {

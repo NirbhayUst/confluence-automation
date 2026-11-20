@@ -3,31 +3,44 @@ using System.Text.Json.Nodes;
 namespace RequirementStories.Infrastructure;
 
 // FR-SRC-05, FR-SRC-08: a minimal MCP client over newline-delimited JSON-RPC 2.0. One call at a time.
-// Review focus 4: a call that exceeds the timeout faults the client, so a hung server cannot block later calls.
-public sealed class StdioMcpClient(IMcpTransport transport, TimeSpan callTimeout) : IAsyncDisposable
+// Review focus 4: a timeout, a dead server, or a broken pipe resets the connection. The failing call reports the
+// reason, and the next call connects again on a new transport, so one bad call does not disable Confluence until restart.
+public sealed class StdioMcpClient : IAsyncDisposable
 {
     // Ruling (Task 5): pinned to 2025-11-25, the latest revision the installed mcp-atlassian library reports. The
     // Task 4 value 2025-06-18 is not listed there, so it is replaced rather than negotiated.
     private const string ProtocolVersion = "2025-11-25";
 
+    private readonly Func<IMcpTransport> _connect;
+    private readonly TimeSpan _callTimeout;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private IMcpTransport? _transport;
     private bool _initialized;
-    private bool _faulted;
     private long _nextId = 1;
+
+    // One fixed transport: used by tests and by any caller that owns the connection.
+    public StdioMcpClient(IMcpTransport transport, TimeSpan callTimeout)
+        : this(() => transport, callTimeout)
+    {
+    }
+
+    // A connection factory: after a failure, the next call connects again.
+    public StdioMcpClient(Func<IMcpTransport> connect, TimeSpan callTimeout)
+    {
+        _connect = connect;
+        _callTimeout = callTimeout;
+    }
 
     public async Task<string> CallToolAsync(string toolName, JsonObject arguments, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            if (_faulted)
-                throw new McpToolException($"tool {toolName}: the MCP connection is faulted after an earlier timeout");
-
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(callTimeout);
+            deadline.CancelAfter(_callTimeout);
             try
             {
-                await EnsureInitializedAsync(deadline.Token);
+                await EnsureConnectedAsync(deadline.Token);
 
                 var id = _nextId++;
                 await SendAsync(new JsonObject
@@ -50,8 +63,18 @@ public sealed class StdioMcpClient(IMcpTransport transport, TimeSpan callTimeout
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                _faulted = true;
-                throw new McpToolException($"tool {toolName} timed out after {callTimeout.TotalSeconds:0} seconds");
+                await ResetAsync();
+                throw new McpToolException($"tool {toolName} timed out after {_callTimeout.TotalSeconds:0} seconds; it will reconnect on the next call");
+            }
+            catch (ConnectionLostException)
+            {
+                await ResetAsync();
+                throw new McpToolException($"tool {toolName}: the MCP server closed the connection; it will reconnect on the next call");
+            }
+            catch (IOException)
+            {
+                await ResetAsync();
+                throw new McpToolException($"tool {toolName}: the MCP connection failed; it will reconnect on the next call");
             }
         }
         finally
@@ -60,10 +83,16 @@ public sealed class StdioMcpClient(IMcpTransport transport, TimeSpan callTimeout
         }
     }
 
-    public async ValueTask DisposeAsync() => await transport.DisposeAsync();
-
-    private async Task EnsureInitializedAsync(CancellationToken ct)
+    public async ValueTask DisposeAsync()
     {
+        if (_transport is not null)
+            await _transport.DisposeAsync();
+        _transport = null;
+    }
+
+    private async Task EnsureConnectedAsync(CancellationToken ct)
+    {
+        _transport ??= _connect();
         if (_initialized)
             return;
 
@@ -89,16 +118,36 @@ public sealed class StdioMcpClient(IMcpTransport transport, TimeSpan callTimeout
         _initialized = true;
     }
 
-    private Task SendAsync(JsonObject message, CancellationToken ct) => transport.SendLineAsync(message.ToJsonString(), ct);
+    // Drops the connection so the next call starts a new one. The old process is stopped if it is still there.
+    private async Task ResetAsync()
+    {
+        _initialized = false;
+        var old = _transport;
+        _transport = null;
+        if (old is not null)
+        {
+            try
+            {
+                await old.DisposeAsync();
+            }
+            catch (Exception)
+            {
+                // The connection is already broken; there is nothing more to clean up.
+            }
+        }
+    }
+
+    private Task SendAsync(JsonObject message, CancellationToken ct) =>
+        _transport!.SendLineAsync(message.ToJsonString(), ct);
 
     // Skips notifications and replies to other ids, so only the reply to our request is returned.
     private async Task<JsonObject> ReadResponseAsync(long id, CancellationToken ct)
     {
         while (true)
         {
-            var line = await transport.ReadLineAsync(ct);
+            var line = await _transport!.ReadLineAsync(ct);
             if (line is null)
-                throw new McpToolException("the MCP server closed the connection");
+                throw new ConnectionLostException();
             if (line.Trim().Length == 0)
                 continue;
 
@@ -121,6 +170,9 @@ public sealed class StdioMcpClient(IMcpTransport transport, TimeSpan callTimeout
             .Where(item => item["type"]?.GetValue<string>() == "text")
             .Select(item => item["text"]?.GetValue<string>() ?? string.Empty));
     }
+
+    // Internal signal: the server ended its output. Turned into McpToolException before it leaves this class.
+    private sealed class ConnectionLostException : Exception;
 }
 
 // The error carries the tool name and the server's message, never the arguments (FR-SEC-01, review focus 1).

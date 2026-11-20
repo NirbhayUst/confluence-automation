@@ -67,6 +67,19 @@ public class OllamaLlmClientTests
         await act.Should().ThrowAsync<HttpRequestException>();
     }
 
+    // Reviewer finding 3: HttpClient's own timeout surfaces as TaskCanceledException. It must reach the job as a
+    // generation failure, not as a cancellation that leaves the job in flight.
+    [Fact]
+    public async Task Client_timeout_is_reported_as_HttpRequestException()
+    {
+        var handler = new FakeHandler(_ => throw new TaskCanceledException("timed out"));
+        var client = new OllamaLlmClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434") }, Schema);
+
+        var act = () => client.CompleteAsync("p", "m", CancellationToken.None);
+
+        await act.Should().ThrowAsync<HttpRequestException>().WithMessage("*timed out*");
+    }
+
     private static HttpResponseMessage Ok(string content) => new(HttpStatusCode.OK)
     {
         Content = new StringContent("{\"message\":{\"role\":\"assistant\",\"content\":" + System.Text.Json.JsonSerializer.Serialize(content) + "}}",

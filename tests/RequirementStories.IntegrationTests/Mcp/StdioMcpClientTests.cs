@@ -81,7 +81,7 @@ public class StdioMcpClientTests
     }
 
     [Fact]
-    public async Task Timeout_throws_and_blocks_further_calls()
+    public async Task Timeout_throws_mcp_exception()
     {
         // The server answers the handshake, then never answers tools/call.
         var transport = new ScriptedTransport(msg =>
@@ -95,9 +95,51 @@ public class StdioMcpClientTests
 
         var first = () => client.CallToolAsync("confluence_search", Args("x"), CancellationToken.None);
         await first.Should().ThrowAsync<McpToolException>().WithMessage("*timed out*");
+    }
 
-        var second = () => client.CallToolAsync("confluence_search", Args("y"), CancellationToken.None);
-        await second.Should().ThrowAsync<McpToolException>().WithMessage("*faulted*");
+    // Reviewer finding 4: one timeout must not disable Confluence until the process restarts. The next call reconnects.
+    [Fact]
+    public async Task Timeout_then_next_call_reconnects_on_a_new_transport()
+    {
+        var hung = new ScriptedTransport(msg =>
+        {
+            var node = JsonNode.Parse(msg)!;
+            return node["method"]?.GetValue<string>() == "initialize"
+                ? [Result(node["id"]!.GetValue<long>(), "{}")]
+                : [];
+        });
+        var healthy = new ScriptedTransport(Answer(content: "ok"));
+        var transports = new Queue<IMcpTransport>(new IMcpTransport[] { hung, healthy });
+        await using var client = new StdioMcpClient(() => transports.Dequeue(), TimeSpan.FromMilliseconds(200));
+
+        var failing = () => client.CallToolAsync("confluence_search", Args("x"), CancellationToken.None);
+        await failing.Should().ThrowAsync<McpToolException>();
+        var text = await client.CallToolAsync("confluence_search", Args("y"), CancellationToken.None);
+
+        text.Should().Be("ok");
+    }
+
+    // Reviewer finding 4: a dead child shows up as a write failure. It is reported once, and the next call reconnects.
+    [Fact]
+    public async Task Broken_pipe_is_reported_and_next_call_reconnects()
+    {
+        var broken = new BrokenTransport();
+        var healthy = new ScriptedTransport(Answer(content: "ok"));
+        var transports = new Queue<IMcpTransport>(new IMcpTransport[] { broken, healthy });
+        await using var client = new StdioMcpClient(() => transports.Dequeue(), TimeSpan.FromSeconds(5));
+
+        var failing = () => client.CallToolAsync("confluence_search", Args("x"), CancellationToken.None);
+        await failing.Should().ThrowAsync<McpToolException>();
+        var text = await client.CallToolAsync("confluence_search", Args("y"), CancellationToken.None);
+
+        text.Should().Be("ok");
+    }
+
+    private sealed class BrokenTransport : IMcpTransport
+    {
+        public Task SendLineAsync(string json, CancellationToken ct) => throw new IOException("the pipe is broken");
+        public Task<string?> ReadLineAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     // A reply to every request: the handshake succeeds, and tools/call returns the given texts.

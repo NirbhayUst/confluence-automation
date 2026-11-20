@@ -73,7 +73,7 @@ builder.Services.AddSingleton<JobService>();
 builder.Services.AddSingleton<IMcpClient>(_ => settings.ConfluenceCommand.Length == 0
     ? new NotConfiguredMcpClient()
     : new ConfluenceMcpClient(new StdioMcpClient(
-        new ProcessMcpTransport(settings.ConfluenceCommand, settings.ConfluenceArgs),
+        () => new ProcessMcpTransport(settings.ConfluenceCommand, settings.ConfluenceArgs),
         TimeSpan.FromSeconds(60))));
 builder.Services.AddScoped<IPublishedHashStore, EfPublishedHashStore>();
 builder.Services.AddScoped<JobRunnerFactory>();
@@ -92,7 +92,7 @@ app.MapControllers();
 // NFR-04: create the database and mark jobs interrupted by a previous shutdown as failed.
 using (var scope = app.Services.CreateScope())
 {
-    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+    DatabaseSchema.Ensure(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     await scope.ServiceProvider.GetRequiredService<JobRunner>().RecoverInterruptedAsync(CancellationToken.None);
 }
 

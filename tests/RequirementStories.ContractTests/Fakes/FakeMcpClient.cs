@@ -17,6 +17,9 @@ public sealed class FakeMcpClient(params McpPage[] pages) : IMcpClient
             .Select(p => new McpPageSummary(p.PageId, p.Title, p.Url, p.LastModified))
             .ToList());
 
+    public Task<bool> PageIsInSpaceAsync(string pageId, string space, CancellationToken ct) =>
+        Task.FromResult(_pages.TryGetValue(pageId, out var p) && p.SpaceKey == space);
+
     public Task<McpPage> GetPageAsync(string pageId, bool asMarkdown, CancellationToken ct)
     {
         var page = _pages[pageId];
