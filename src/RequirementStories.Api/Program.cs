@@ -39,12 +39,13 @@ builder.Services.AddSingleton(new AllowedRootPolicy(allowedRoots));
 builder.Services.AddSingleton<IDocumentReader, DocumentParserRegistry>();
 builder.Services.AddSingleton<ISensitiveDataScanner, RegexSensitiveDataScanner>();
 builder.Services.AddSingleton<IStorySetCache, InMemoryStorySetCache>();
-builder.Services.AddSingleton<ILlmClient>(_ => new AnthropicLlmClient(
-    new HttpClient { BaseAddress = new Uri("https://api.anthropic.com") },
-    EnvironmentSecrets.AnthropicApiKey ?? string.Empty));
-// Rule-based generation is the default: offline, deterministic, no API key (see ledger). The LLM generator stays
-// in the code for when provider approval is granted.
-builder.Services.AddSingleton<IStoryGenerator, RuleBasedStoryGenerator>();
+// FR-GEN-08, A3: the free local model (Ollama) is the only LLM client wired. AnthropicLlmClient stays in the code, unregistered.
+builder.Services.AddSingleton<ILlmClient>(_ => new OllamaLlmClient(
+    new HttpClient { BaseAddress = new Uri(settings.OllamaBaseUrl), Timeout = TimeSpan.FromMinutes(5) },
+    SummarySchema.SchemaText));
+// FR-GEN-01, FR-GEN-10, A24: the summary generator is the only story generator wired. RuleBasedStoryGenerator and
+// StoryGenerator stay in the code, unchanged and unregistered (FR-GEN-09).
+builder.Services.AddSingleton<IStoryGenerator, SummaryGenerator>();
 builder.Services.AddSingleton<IMarkdownRenderer, MarkdownRenderer>();
 builder.Services.AddSingleton<IOutputWriter, LocalOutputWriter>();
 builder.Services.AddSingleton<IGitHubClient>(_ => new GitHubRestClient(

@@ -35,4 +35,7 @@ public sealed record StorySet(
     IReadOnlyList<UserStory> Stories,
     string Model,
     string TemplateVersion,
-    Granularity Granularity);
+    Granularity Granularity,
+    // FR-GEN-10: summary key points and open questions (v0.9). Null for story sets.
+    IReadOnlyList<string>? KeyPoints = null,
+    IReadOnlyList<string>? OpenQuestions = null);

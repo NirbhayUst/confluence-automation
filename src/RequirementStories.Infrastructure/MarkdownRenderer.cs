@@ -36,6 +36,16 @@ public sealed class MarkdownRenderer : IMarkdownRenderer
         sb.Append("## Summary\n\n");
         sb.Append(set.Summary).Append("\n\n");
 
+        if (set.Stories.Count == 0)
+        {
+            // FR-GEN-10, SPEC 7.5: the summary layout, used when a set carries no stories (v0.9, A24).
+            sb.Append("## Key Points\n\n");
+            AppendBullets(sb, set.KeyPoints ?? []);
+            sb.Append("\n## Open Questions\n\n");
+            AppendBullets(sb, set.OpenQuestions ?? []);
+            return Finish(sb, context, shortHash);
+        }
+
         sb.Append("## User Stories\n\n");
         for (var i = 0; i < set.Stories.Count; i++)
         {
@@ -62,6 +72,11 @@ public sealed class MarkdownRenderer : IMarkdownRenderer
         foreach (var story in set.Stories)
             sb.Append($"| {story.Id} | {Join(story.SourceReferences)} | {story.Priority} |\n");
 
+        return Finish(sb, context, shortHash);
+    }
+
+    private static RenderedFile Finish(StringBuilder sb, PublicationContext context, string shortHash)
+    {
         var content = sb.ToString();
         var path = $"userstories/{Slug(context.Area)}/{Slug(context.SourceTitle)}--{shortHash}.md";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();

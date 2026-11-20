@@ -23,7 +23,9 @@ public sealed record SourceItem(
     string PlainText,
     IReadOnlyList<Section> Sections,
     int ImagesOmitted,
-    DateTimeOffset ExtractedAt);
+    DateTimeOffset ExtractedAt,
+    // A26: the text the summary reads (storage or Markdown) when the connector set it; null for local documents.
+    string? RawContent = null);
 
 // FR-PRS-02: a heading and the text beneath it.
 public sealed record Section(string Heading, string Text);
