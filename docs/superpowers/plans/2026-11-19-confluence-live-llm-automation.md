@@ -20,7 +20,7 @@
 - **Input (owner, 2026-11-19):** any Confluence page in an allowed space. Pages arrive two ways: on the schedule (every page in the space), and on demand by full URL (FR-SRC-10). Bare page IDs and short links are not accepted, because the space cannot be checked before the page is read.
 - **Input routing (owner, 2026-11-20; A26):** storage text of 20,000 characters or fewer is read by the LLM as it is, macros included. Longer pages are read as Markdown. Pages with sensitive data are blocked and never sent to the LLM. Redaction is not used. Nothing is removed or checked before the summary, so macro content is not skipped.
 - **Generation:** the LLM is the only generator. There is no per-job choice, because choosing per run is manual work.
-- **A3:** Ollama is the default LLM. Cloud providers are not built in this plan (FR-GEN-08 opt-in is deferred).
+- **A3 (owner, 2026-11-20):** Groq (cloud, free tier) replaces the local Ollama model. Page text leaves the company network; compliance confirmation is open (A20).
 - **A8:** the server is `mcp-atlassian`, run locally over stdio, with `--read-only`. Credentials are `CONFLUENCE_URL`, `CONFLUENCE_USERNAME`, and `CONFLUENCE_API_TOKEN`, inherited from the Windows user environment.
 - **A19 (owner, 2026-11-19):** the allow-list is the owner's personal space and the PM space. Their keys live in user configuration (`App:ConfluenceSpaces`) and are never written into the spec, the plan, or any committed file. The first run uses the owner's personal space, which holds one document (owner, 2026-11-20).
 - **A21 (closed, owner 2026-11-20):** no macro check. The LLM reads the raw storage format, so macro content is included.
@@ -31,7 +31,7 @@
 - `RuleBasedStoryGenerator.cs` and `StoryGenerator.cs` are not modified and are not registered in DI. Verify with `git diff --stat -- src/RequirementStories.Application/Generation/RuleBasedStoryGenerator.cs src/RequirementStories.Application/Generation/StoryGenerator.cs` (must print nothing). Their existing tests pass with no edits (FR-GEN-09).
 - Output is a summary only in v0.9 (FR-GEN-10, A24). The summary schema rejects any story field.
 - Secrets come only from environment variables: `CONFLUENCE_API_TOKEN`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` (FR-CFG-02). No secret is a property of `AppSettings`, read from `appsettings*.json`, or written to a log, exception message, or API response.
-- The LLM sends text only to the configured Ollama base URL. No cloud host is contacted, and none is implemented in this plan (FR-SEC-03).
+- The LLM sends text only to the Groq API (`https://api.groq.com`), the one provider in v0.9 (FR-SEC-03; owner decision 2026-11-20).
 - Confluence reads go only to spaces on the allow-list `App:ConfluenceSpaces` (FR-SRC-07). The MCP server always runs with `--read-only`.
 - Publication to `brain` stays PR-only. No code path merges or commits to `main` (FR-GH-03).
 - Matched sensitive values are never stored or shown (FR-SEC-01). A blocked page keeps only type and location (A12), and is never sent to the LLM. Redaction is not used.
@@ -368,7 +368,7 @@ Steps:
 - Create: `docs/superpowers/notes/2026-11-19-confluence-smoke-results.md` (findings only; generic template content; no tokens, emails, or space keys)
 
 Prerequisites (owner):
-- [ ] Install Ollama, then run `ollama pull qwen3:8b` and `ollama list` (shows the model).
+- [ ] Create a Groq API key and set `GROQ_API_KEY` as a user environment variable. No install is needed.
 - [ ] `CONFLUENCE_API_TOKEN` is set as a user variable (point 1). `ConfluenceCommand` points at the `mcp-atlassian.exe` path. `ConfluenceSpaces` holds the personal and PM keys in user configuration.
 
 Steps:

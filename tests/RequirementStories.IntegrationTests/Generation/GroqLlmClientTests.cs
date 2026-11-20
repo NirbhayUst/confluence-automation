@@ -1,0 +1,116 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using RequirementStories.Infrastructure;
+
+namespace RequirementStories.IntegrationTests.Generation;
+
+// FR-GEN-08, FR-SEC-03, FR-CFG-02: the Groq client (OpenAI-compatible chat API). Ruling (Task 11): placed in
+// IntegrationTests because the client is in Infrastructure.
+public class GroqLlmClientTests
+{
+    private const string Key = "test-key-not-real";
+
+    private static (GroqLlmClient client, FakeHandler handler) Build(params Func<HttpRequestMessage, HttpResponseMessage>[] replies)
+    {
+        var queue = new Queue<Func<HttpRequestMessage, HttpResponseMessage>>(replies);
+        var handler = new FakeHandler(r => Task.FromResult(queue.Count > 0 ? queue.Dequeue()(r) : Ok("ok")));
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com") };
+        return (new GroqLlmClient(http, Key, retryDelay: TimeSpan.Zero), handler);
+    }
+
+    [Fact]
+    public async Task Request_is_post_chat_completions_with_bearer_key_and_json_mode()
+    {
+        var (client, handler) = Build();
+
+        await client.CompleteAsync("prompt text", "llama-3.3-70b-versatile", CancellationToken.None);
+
+        handler.Last!.Method.Should().Be(HttpMethod.Post);
+        handler.Last.RequestUri!.AbsolutePath.Should().Be("/openai/v1/chat/completions");
+        handler.Last.Headers.Authorization!.ToString().Should().Be("Bearer " + Key);
+        var body = JsonNode.Parse(handler.LastBody!)!.AsObject();
+        body["model"]!.GetValue<string>().Should().Be("llama-3.3-70b-versatile");
+        body["temperature"]!.GetValue<int>().Should().Be(0);
+        body["response_format"]!["type"]!.GetValue<string>().Should().Be("json_object");
+        body["messages"]![0]!["content"]!.GetValue<string>().Should().Be("prompt text");
+    }
+
+    [Fact]
+    public async Task Returns_message_content()
+    {
+        var (client, _) = Build(_ => Ok("{\"summary\":\"hello\"}"));
+
+        var reply = await client.CompleteAsync("p", "m", CancellationToken.None);
+
+        reply.Should().Be("{\"summary\":\"hello\"}");
+    }
+
+    [Fact]
+    public async Task Rate_limit_is_retried_then_succeeds()
+    {
+        var (client, handler) = Build(_ => new HttpResponseMessage((HttpStatusCode)429), _ => Ok("done"));
+
+        var reply = await client.CompleteAsync("p", "m", CancellationToken.None);
+
+        reply.Should().Be("done");
+        handler.CallCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Missing_key_fails_without_sending_anything()
+    {
+        var handler = new FakeHandler(_ => throw new InvalidOperationException("should not be called"));
+        var client = new GroqLlmClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com") }, "", retryDelay: TimeSpan.Zero);
+
+        var act = () => client.CompleteAsync("p", "m", CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*GROQ_API_KEY*");
+        handler.CallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Error_status_names_the_code_and_leaks_neither_key_nor_prompt()
+    {
+        var (client, _) = Build(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        var act = () => client.CompleteAsync("secret prompt body", "m", CancellationToken.None);
+
+        var error = await act.Should().ThrowAsync<HttpRequestException>();
+        error.Which.Message.Should().Contain("401").And.NotContain("secret prompt body").And.NotContain(Key);
+    }
+
+    [Fact]
+    public async Task Client_timeout_is_reported_as_HttpRequestException()
+    {
+        var handler = new FakeHandler(_ => throw new TaskCanceledException("timed out"));
+        var client = new GroqLlmClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com") }, Key, retryDelay: TimeSpan.Zero);
+
+        var act = () => client.CompleteAsync("p", "m", CancellationToken.None);
+
+        await act.Should().ThrowAsync<HttpRequestException>().WithMessage("*timed out*");
+    }
+
+    private static HttpResponseMessage Ok(string content) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" + System.Text.Json.JsonSerializer.Serialize(content) + "}}]}",
+            System.Text.Encoding.UTF8, "application/json"),
+    };
+
+
+    private sealed class FakeHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        public HttpRequestMessage? Last { get; private set; }
+        public string? LastBody { get; private set; }
+        public int CallCount { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            CallCount++;
+            Last = request;
+            LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+            return await respond(request);
+        }
+    }
+}

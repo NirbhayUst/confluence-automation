@@ -30,9 +30,8 @@ public sealed record AppSettings
     // NFR-04: the SQLite file that holds jobs.
     public string DatabasePath { get; init; } = "requirement-stories.db";
 
-    // FR-GEN-08: the local LLM. Ollama is the default and needs no key.
-    public string OllamaBaseUrl { get; init; } = "http://localhost:11434";
-    public string OllamaModel { get; init; } = "qwen3:8b";
+    // FR-GEN-08, A3 (owner, 2026-11-20): the Groq model id. Check the list in the Groq console; the key is GROQ_API_KEY.
+    public string GroqModel { get; init; } = "llama-3.3-70b-versatile";
 
     // FR-SRC-05, FR-SRC-08, FR-SRC-09: the MCP server command and arguments. The token is never here;
     // the server reads CONFLUENCE_API_TOKEN from the environment (FR-CFG-02).
@@ -58,4 +57,5 @@ public static class EnvironmentSecrets
 {
     public static string? AnthropicApiKey => Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
     public static string? GitHubToken => Environment.GetEnvironmentVariable("GITHUB_TOKEN");
+    public static string? GroqApiKey => Environment.GetEnvironmentVariable("GROQ_API_KEY");
 }

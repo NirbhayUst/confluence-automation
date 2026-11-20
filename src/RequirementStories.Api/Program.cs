@@ -39,10 +39,11 @@ builder.Services.AddSingleton(new AllowedRootPolicy(allowedRoots));
 builder.Services.AddSingleton<IDocumentReader, DocumentParserRegistry>();
 builder.Services.AddSingleton<ISensitiveDataScanner, RegexSensitiveDataScanner>();
 builder.Services.AddSingleton<IStorySetCache, InMemoryStorySetCache>();
-// FR-GEN-08, A3: the free local model (Ollama) is the only LLM client wired. AnthropicLlmClient stays in the code, unregistered.
-builder.Services.AddSingleton<ILlmClient>(_ => new OllamaLlmClient(
-    new HttpClient { BaseAddress = new Uri(settings.OllamaBaseUrl), Timeout = TimeSpan.FromMinutes(5) },
-    SummarySchema.SchemaText));
+// FR-GEN-08, A3 (owner, 2026-11-20): Groq is the only LLM client wired. Page text leaves the company network (A20).
+// AnthropicLlmClient stays in the code, unregistered.
+builder.Services.AddSingleton<ILlmClient>(_ => new GroqLlmClient(
+    new HttpClient { BaseAddress = new Uri("https://api.groq.com"), Timeout = TimeSpan.FromMinutes(2) },
+    EnvironmentSecrets.GroqApiKey ?? string.Empty));
 // FR-GEN-01, FR-GEN-10, A24: the summary generator is the only story generator wired. RuleBasedStoryGenerator and
 // StoryGenerator stay in the code, unchanged and unregistered (FR-GEN-09).
 builder.Services.AddSingleton<IStoryGenerator, SummaryGenerator>();

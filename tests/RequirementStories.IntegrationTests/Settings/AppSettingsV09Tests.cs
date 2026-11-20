@@ -16,8 +16,7 @@ public class AppSettingsV09Tests
 
         settings.SchedulesEnabled.Should().BeFalse();
         settings.Schedules.Should().BeEmpty();
-        settings.OllamaBaseUrl.Should().Be("http://localhost:11434");
-        settings.OllamaModel.Should().Be("qwen3:8b");
+        settings.GroqModel.Should().Be("llama-3.3-70b-versatile");
         settings.ConfluenceSpaces.Should().BeEmpty();
         settings.ConfluenceArgs.Should().BeEquivalentTo(new[] { "--read-only" });
     }

@@ -64,7 +64,7 @@ public sealed class ScheduledRunner(IServiceScopeFactory scopes, RuntimeSettings
             }
 
             // Ruling (Task 8): scheduled output is local only in v0.9; the schedule's Destination is not read yet.
-            var options = new GenerationOptions("1.0", Granularity.PerRequirementHeading, settings.OllamaModel, ForceRegenerate: false);
+            var options = new GenerationOptions("1.0", Granularity.PerRequirementHeading, settings.GroqModel, ForceRegenerate: false);
             var request = new JobRequest(
                 Guid.NewGuid().ToString("N"), planned, options, Destination.Local,
                 settings.Area, settings.GitHubRepo, settings.GitHubBranch, Trigger: "schedule");

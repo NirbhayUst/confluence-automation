@@ -53,7 +53,7 @@ public class ConfluenceLiveJobTests
 
         var file = host.OnlyMarkdownFile();
         file.Should().Contain("source_location: \"" + PageUrl + "\"");
-        file.Should().Contain("generated_by: \"qwen3:8b\"");
+        file.Should().Contain("generated_by: \"llama-3.3-70b-versatile\"");
         file.Should().Contain("## Summary");
         file.Should().Contain("## Key Points");
         file.Should().Contain("## Open Questions");
@@ -72,7 +72,7 @@ public class ConfluenceLiveJobTests
     }
 
     [Fact]
-    public async Task Ollama_down_marks_items_failed_and_writes_nothing()
+    public async Task Llm_unavailable_marks_items_failed_and_writes_nothing()
     {
         using var host = new Host(new FakeMcp(Page("1", "<p>Users sign in.</p>")), new CapturingLlm(fail: true));
 

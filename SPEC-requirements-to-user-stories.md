@@ -6,7 +6,7 @@
 | Version | 0.9 (Approved for Phase 2) |
 | Date | 2026-11-19 |
 | Owner | Vivekanand (UST) |
-| Status | v0.9 approved by the owner on 2026-11-20 for Phase 2 scope (live Confluence, Ollama summaries, automated runs). Open items in Section 15 |
+| Status | v0.9 approved by the owner on 2026-11-20 for Phase 2 scope (live Confluence, Groq summaries, automated runs). Open items in Section 15 |
 
 ---
 
@@ -107,7 +107,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 |---|---|---|---|
 | FR-SEC-01 | M | Before any text is sent to the LLM, the system shall scan for sensitive identifiers (SSN, Aadhaar, PAN, passport numbers, driver's licence numbers, credit card numbers, patient record markers). | A detected match blocks the document from generation and marks it "Blocked — sensitive data detected" with location (section, line) but **does not display or store the matched value**. |
 | FR-SEC-02 | M | The user may override a block only by removing the content from the source document and re-running. No override in v1. | Override option does not exist in UI or API. |
-| FR-SEC-03 | M | (v0.9) Page text sent to a **cloud** LLM provider leaves the company network. Cloud providers are used only when the owner enables one in settings, and the settings screen shows a warning first. Ollama (local) is the default. | With default settings, no text goes to a cloud provider. Enabling one requires the setting, and the warning is shown. |
+| FR-SEC-03 | M | (v0.9) Page text sent to a **cloud** LLM provider leaves the company network. The owner chose Groq, a cloud provider, on 2026-11-20. Compliance confirmation is open (A20), and the settings-screen warning is not built yet. | With default settings, no text goes to a cloud provider. Enabling one requires the setting, and the warning is shown. |
 
 > Note: the detector must mask matched values in all logs, UI, and API responses (only type and location are shown).
 
@@ -122,7 +122,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | FR-GEN-05 | S | The user can select a prompt template and a target story granularity (e.g., "one story per requirement" or "one per feature"). Default: one story per requirement heading. | Template and granularity are stored with the Job. |
 | FR-GEN-06 | S | The generator records token usage and estimated cost per Job. | Job detail shows input/output tokens. |
 | FR-GEN-07 | M | Generation is idempotent per (SourceId, ContentHash, TemplateVersion, Granularity, Model): re-running with unchanged input returns the existing Story Set unless the user forces regeneration. | Cache hit is visible in the job log. |
-| FR-GEN-08 | M | (v0.9) The `llm` generator uses a free model. Providers: **Ollama** (local; the default, no text leaves the host) and, as opt-in cloud options, free-tier APIs (Groq, Google Gemini, OpenRouter `:free` models). Provider and model are settings (A3). | Each provider sits behind one interface; switching provider needs no pipeline change. A cloud provider is used only when the setting names it. Output passes the same schema validation as FR-GEN-03. |
+| FR-GEN-08 | M | (v0.9) The `llm` generator uses a free model. Provider: **Groq** (cloud, free tier), by owner decision of 2026-11-20. It replaces the local Ollama model; page text leaves the company network (A20). Provider and model are settings (A3). | Each provider sits behind one interface; switching provider needs no pipeline change. A cloud provider is used only when the setting names it. Output passes the same schema validation as FR-GEN-03. |
 | FR-GEN-09 | M | (v0.9) The rule-based generator stays in the code, unchanged, but is not registered or called by any job. Retiring it is a later decision. | Its existing tests pass with no edits. |
 | FR-GEN-10 | M | (v0.9) The summary contains only what the source states. Key points and open questions come from the document, and anything unsupported goes to open questions. Output is schema-validated (FR-GEN-03) and idempotent (FR-GEN-07). | The prompt states the rule. The schema rejects story fields. A repeated run with unchanged input returns the cached summary. |
 
@@ -312,7 +312,7 @@ Used when the output is a summary (A24). The front matter is the same as 7.2.
 | DOCX parsing | DocumentFormat.OpenXml | |
 | PDF parsing | PdfPig (or PDFsharp) for text extraction | Scanned PDFs (OCR) out of scope v1 |
 | HTML parsing | AngleSharp | |
-| LLM (rule-based is the default generator) | Ollama local HTTP API (default); free-tier cloud APIs (Groq, Gemini, OpenRouter) opt-in via typed HttpClient | Provider and model ID configurable (FR-GEN-08) |
+| LLM (rule-based is the default generator) | Groq chat API (cloud, free tier; owner decision 2026-11-20) via typed HttpClient | Provider and model ID configurable (FR-GEN-08) |
 | MCP client | Official MCP C# SDK or a minimal JSON-RPC client; stdio and streamable HTTP transports | Used only for Confluence (FR-SRC-05 to 09) |
 | GitHub | Octokit.net, GitHub App or fine-grained PAT | |
 | JSON Schema | JsonSchema.Net | For generator output validation |
@@ -396,8 +396,8 @@ public interface ISensitiveDataScanner
 ### 8.5a LLM Generators (v0.9)
 
 - The pipeline has one generator: `SummaryGenerator`, which calls `ILlmClient` and validates the output against the summary schema (FR-GEN-10). `StoryGenerator` and `RuleBasedStoryGenerator` stay in the code, unchanged, and are not registered (FR-GEN-09, A24).
-- `StoryGenerator` calls a provider through one interface (`ILlmClient`). Providers in v0.9: Ollama (local HTTP API, default), with optional free-tier cloud providers (Groq, Google Gemini, OpenRouter `:free`).
-- Model choice for Ollama, in order of preference for summarisation: Qwen 3.x in the 9B to 14B range, Mistral Small 3.2, Llama 3.3 8B for machines with limited RAM. Final choice is a settings value; the owner confirms on the first run (A3).
+- `StoryGenerator` calls a provider through one interface (`ILlmClient`). Provider in v0.9: Groq (cloud, free tier; owner decision 2026-11-20). It replaces the local Ollama model. The API key is `GROQ_API_KEY`, read from the environment only.
+- Model: the `GroqModel` setting (default `llama-3.3-70b-versatile`); confirm the id in the Groq console before the first run. Final choice is a settings value; the owner confirms on the first run (A3).
 - Free-tier limits are a constraint: they cap requests per minute and per day, and providers change them without notice. A throttled call waits and retries (NFR-03); if the daily cap is hit, the affected items fail with a reason and the owner can rerun them.
 
 ### 8.6 Project Dependency Rules
@@ -521,7 +521,7 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 | M4 — Publish | Markdown renderer, local output writer, GitHub publisher (branch and PR per document under `brain/`), change detection | Sample set appears as one PR per document under `brain/` |
 | M5 — Hardening | Retries, restart resilience, logging, security checks, docs | NFRs verified |
 | M6 — Confluence live (v0.9) | `ConfluenceMcpSource` through a live MCP connection, with allow-listed spaces | Same job runs from a Confluence space with no pipeline changes; manual smoke test passes against the real server |
-| M7 — Free LLM and automation (v0.9) | `LlmStoryGenerator` with Ollama (default) and optional free-tier providers; scheduled runs (FR-AUT) | Confluence space summarised unattended into one PR per changed page; the rule-based tests pass unedited, and the LLM is the only generator used by jobs |
+| M7 — Free LLM and automation (v0.9) | `SummaryGenerator` with Groq (owner decision 2026-11-20; Ollama removed); scheduled runs (FR-AUT) | Confluence space summarised unattended into one PR per changed page; the rule-based tests pass unedited, and the LLM is the only generator used by jobs |
 
 ## 15. Assumptions and Open Questions
 
@@ -529,7 +529,7 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 |---|---|---|---|
 | A1 | Target `brain/` folder structure and area names | `brain/userstories/<area>/`; area names come from a setting (owner, v0.8) | BA lead |
 | A2 | Human check before content reaches `brain/` | v0.8 (owner): the application opens one PR per source document; the owner approves the spec and story format and merges each PR. The application never merges. | Owner |
-| A3 | LLM provider | v0.9 proposal: Ollama locally (default), free-tier cloud APIs as opt-in. This replaces the Anthropic choice the owner confirmed in v0.8, so the owner must confirm the change. Model: Qwen 3.x 9B–14B preferred (verify on sample documents) | Owner, Architect |
+| A3 | LLM provider | Owner decision, 2026-11-20: Groq (cloud, free tier) replaces the local Ollama model. Page text leaves the company network; compliance confirmation is open (A20). The model id is checked in the Groq console | Owner, Architect |
 | A4 | Hosting | Developer laptop for v1 (confirmed by owner, v0.8) | Infra |
 | A5 | Language of documents | English; other languages out of scope | BA lead |
 | A6 | Scanned PDFs | Not supported (no OCR) | BA lead |
@@ -546,7 +546,7 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 | A17 | Two open PRs changing the same file | Owner decision (v0.8): the latest PR is the one to merge. The application does not close older PRs; it reports them as superseded, and the owner closes them | Owner |
 | A18 | First-run input | The spec itself, read from `brain/requirements/` (owner, v0.8). The run does not start until the plan is reviewed. The copy in `brain/requirements/` differs from the root spec; sync it before the run | Owner |
 | A19 | Confluence spaces in scope | Allow-list in settings (FR-SRC-07). Owner, 2026-11-19: both the owner's personal space and the PM space are allowed. Keys are kept in settings, not in this document. The first run uses PM | Owner |
-| A20 | Free LLM data policy | Ollama keeps text on the host and is the default. Free cloud tiers may use submitted data for model training or have weaker data terms; using one needs compliance sign-off (A10) | Compliance |
+| A20 | Free LLM data policy | Groq sends page text to a cloud service (owner decision 2026-11-20). Compliance confirmation is open. Free cloud tiers may use submitted data for model training or have weaker data terms; using one needs compliance sign-off (A10) | Compliance |
 | A21 | Confluence macro content | Closed 2026-11-20 (owner): the LLM reads the raw storage format, so macro content is sent as it is. No macro check is run | Owner |
 | A22 | Automated publication | Scheduled runs open PRs and never merge (FR-GH-03). The owner reviews and merges each PR | Owner |
 | A23 | Free LLM quality and limits | Quality is checked on the synthetic fixtures (Section 13) before first use. Free-tier caps and model changes are not controlled by us; a daily cap failure is reported per item, not retried indefinitely | Architect |
@@ -564,7 +564,7 @@ LLM calls are replaced by a deterministic fake in CI. A small set of live LLM te
 6. **Atomic publish**: Given the GitHub API fails on the third file, when publishing, then no branch or PR is left behind for that document and the job status is Failed.
 7. **Deterministic render**: Given the same Story Set rendered twice, then the output is byte-identical.
 8. **Confluence live (v0.9)**: Given an allow-listed space on the configured MCP server, when a scheduled run finds a changed page, then a Story Set is generated, the Markdown file is updated, and one PR is opened on a new branch. Nothing is merged.
-9. **Free LLM unavailable**: Given Ollama is not running, when a Job runs, then its items are marked Failed with a reason, nothing is written for them, and the Job still completes.
+9. **Free LLM unavailable**: Given the Groq service is unavailable, when a Job runs, then its items are marked Failed with a reason, nothing is written for them, and the Job still completes.
 10. **Rule-based code kept**: Given the rule-based test suite, when it runs, then it passes with no edits, and no Job calls the rule-based generator.
 11. **Summary output (v0.9)**: Given a Confluence page, when a job runs, then the written file has a Summary, Key Points, and Open Questions section (7.5) and no user story sections.
 

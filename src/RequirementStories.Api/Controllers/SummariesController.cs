@@ -41,7 +41,7 @@ public sealed class SummariesController(
             return Problem("the page is not in the space named in its URL (FR-SRC-07)", statusCode: StatusCodes.Status400BadRequest);
 
         var source = new ConfluenceMcpSource(mcp, reader, allowed);
-        var options = new GenerationOptions("1.0", Granularity.PerRequirementHeading, settings.OllamaModel, ForceRegenerate: false);
+        var options = new GenerationOptions("1.0", Granularity.PerRequirementHeading, settings.GroqModel, ForceRegenerate: false);
         var jobId = Guid.NewGuid().ToString("N");
 
         // Reviewer finding 3: the run does not follow the HTTP request. A client that disconnects does not leave the job

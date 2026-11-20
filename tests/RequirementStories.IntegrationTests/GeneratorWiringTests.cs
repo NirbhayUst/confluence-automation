@@ -15,6 +15,6 @@ public class GeneratorWiringTests
         using var factory = new WebApplicationFactory<Program>();
 
         factory.Services.GetRequiredService<IStoryGenerator>().Should().BeOfType<SummaryGenerator>();
-        factory.Services.GetRequiredService<ILlmClient>().Should().BeOfType<OllamaLlmClient>();
+        factory.Services.GetRequiredService<ILlmClient>().Should().BeOfType<GroqLlmClient>();
     }
 }
