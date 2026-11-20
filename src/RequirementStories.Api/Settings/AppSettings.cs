@@ -37,6 +37,9 @@ public sealed record AppSettings
     // FR-SRC-05, FR-SRC-08, FR-SRC-09: the MCP server command and arguments. The token is never here;
     // the server reads CONFLUENCE_API_TOKEN from the environment (FR-CFG-02).
     public string ConfluenceCommand { get; init; } = string.Empty;
+
+    // FR-SRC-10: the Confluence site host, for example "your-site.atlassian.net". A page URL on any other host is rejected.
+    public string ConfluenceHost { get; init; } = string.Empty;
     public IReadOnlyList<string> ConfluenceArgs { get; init; } = ["--read-only"];
 
     // FR-SRC-07, A19: the allow-list of Confluence space keys. The owner sets these in user configuration.
