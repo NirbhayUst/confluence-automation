@@ -19,6 +19,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<JobRow> Jobs => Set<JobRow>();
 
+    // FR-TRC-02: the last published hash per source.
+    public DbSet<PublishedFileRow> PublishedFiles => Set<PublishedFileRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<JobRow>(b =>
@@ -27,6 +30,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(j => j.Id).HasMaxLength(128);
             b.Property(j => j.Status).HasMaxLength(32);
             b.HasIndex(j => j.Status);
+        });
+
+        modelBuilder.Entity<PublishedFileRow>(b =>
+        {
+            b.HasKey(p => p.SourceId);
+            b.Property(p => p.SourceId).HasMaxLength(128);
+            b.Property(p => p.ContentHash).HasMaxLength(128);
         });
     }
 }
