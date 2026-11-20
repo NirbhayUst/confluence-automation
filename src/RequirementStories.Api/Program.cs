@@ -77,6 +77,7 @@ builder.Services.AddSingleton<IMcpClient>(_ => settings.ConfluenceCommand.Length
         TimeSpan.FromSeconds(60))));
 builder.Services.AddScoped<IPublishedHashStore, EfPublishedHashStore>();
 builder.Services.AddScoped<JobRunnerFactory>();
+builder.Services.AddSingleton<ScheduledRunner>();
 builder.Services.AddHostedService<ScheduledRunService>();
 
 var app = builder.Build();
