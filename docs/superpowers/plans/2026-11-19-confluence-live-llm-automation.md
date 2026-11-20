@@ -22,7 +22,7 @@
 - **Generation:** the LLM is the only generator. There is no per-job choice, because choosing per run is manual work.
 - **A3:** Ollama is the default LLM. Cloud providers are not built in this plan (FR-GEN-08 opt-in is deferred).
 - **A8:** the server is `mcp-atlassian`, run locally over stdio, with `--read-only`. Credentials are `CONFLUENCE_URL`, `CONFLUENCE_USERNAME`, and `CONFLUENCE_API_TOKEN`, inherited from the Windows user environment.
-- **A19 (owner, 2026-11-19):** the allow-list is the owner's personal space and the PM space. Their keys live in user configuration (`App:ConfluenceSpaces`) and are never written into the spec, the plan, or any committed file. The first run uses PM.
+- **A19 (owner, 2026-11-19):** the allow-list is the owner's personal space and the PM space. Their keys live in user configuration (`App:ConfluenceSpaces`) and are never written into the spec, the plan, or any committed file. The first run uses the owner's personal space, which holds one document (owner, 2026-11-20).
 - **A21 (closed, owner 2026-11-20):** no macro check. The LLM reads the raw storage format, so macro content is included.
 - **Schedules** live in configuration for v0.9. Persisting them in the database is deferred (Section 10 of the spec is updated to say so in Task 1).
 
@@ -372,7 +372,7 @@ Prerequisites (owner):
 - [ ] `CONFLUENCE_API_TOKEN` is set as a user variable (point 1). `ConfluenceCommand` points at the `mcp-atlassian.exe` path. `ConfluenceSpaces` holds the personal and PM keys in user configuration.
 
 Steps:
-- [ ] **Step 1: Server check.** Run `ProcessMcpTransport` against the real server and call `confluence_search` for the PM space (`space = "PM" AND type = page`, limit 5), then for the personal space with its key quoted. Expect pages from both. Record the counts only.
+- [ ] **Step 1: Server check.** Run `ProcessMcpTransport` against the real server and call `confluence_search` for the personal space with its key quoted (the first run's space, owner 2026-11-20). Expect the one document. Record the count only.
 - [ ] **Step 2: Raw format check.** Fetch page 459002 with `convert_to_markdown` false. Confirm the body arrives as storage XHTML. Record the body key and its size in the note. No macro comparison is run (A21 closed).
 - [ ] **Step 3: Summary check.** Run one job on page 459002 (storage text) and one on a page over 20,000 characters (Markdown), and read both outputs. Confirm it has Summary, Key Points, and Open Questions sections and no user stories. Record whether the JSON validated first time, the time taken, and any retry.
 - [ ] **Step 4: Schedule check.** Enable one schedule for PM with a 24-hour interval, trigger it, then trigger it again. The second run must report "no changes" and make no Ollama call.
