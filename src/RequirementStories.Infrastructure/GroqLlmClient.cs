@@ -12,7 +12,8 @@ namespace RequirementStories.Infrastructure;
 public sealed class GroqLlmClient(HttpClient http, string apiKey, TimeSpan? retryDelay = null) : ILlmClient
 {
     private const int MaxAttempts = 3;
-    private const string ChatPath = "/openai/v1/chat/completions";
+    // Relative to the HttpClient's BaseAddress, which the composition root sets from LlmBaseUrl.
+    private const string ChatPath = "chat/completions";
     private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromSeconds(2);
 
     public async Task<string> CompleteAsync(string prompt, string model, CancellationToken ct)

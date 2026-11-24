@@ -16,7 +16,8 @@ public class AppSettingsV09Tests
 
         settings.SchedulesEnabled.Should().BeFalse();
         settings.Schedules.Should().BeEmpty();
-        settings.GroqModel.Should().Be("llama-3.3-70b-versatile");
+        settings.LlmModel.Should().Be("openai/gpt-oss-120b");
+        settings.LlmBaseUrl.Should().Be("https://api.groq.com/openai/v1");
         settings.ConfluenceSpaces.Should().BeEmpty();
         settings.ConfluenceArgs.Should().BeEquivalentTo(new[] { "--read-only" });
     }

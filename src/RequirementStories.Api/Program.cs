@@ -42,7 +42,7 @@ builder.Services.AddSingleton<IStorySetCache, InMemoryStorySetCache>();
 // FR-GEN-08, A3 (owner, 2026-11-20): Groq is the only LLM client wired. Page text leaves the company network (A20).
 // AnthropicLlmClient stays in the code, unregistered.
 builder.Services.AddSingleton<ILlmClient>(_ => new GroqLlmClient(
-    new HttpClient { BaseAddress = new Uri("https://api.groq.com"), Timeout = TimeSpan.FromMinutes(2) },
+    CreateLlmHttp(settings.LlmBaseUrl),
     EnvironmentSecrets.GroqApiKey ?? string.Empty));
 // FR-GEN-01, FR-GEN-10, A24: the summary generator is the only story generator wired. RuleBasedStoryGenerator and
 // StoryGenerator stay in the code, unchanged and unregistered (FR-GEN-09).
@@ -98,6 +98,18 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+// FR-GEN-08, FR-SEC-03: the key travels in every request, so the LLM endpoint must be https.
+static HttpClient CreateLlmHttp(string baseUrl)
+{
+    if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        throw new InvalidOperationException("App:LlmBaseUrl must be an absolute https URL");
+    return new HttpClient
+    {
+        BaseAddress = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/"),
+        Timeout = TimeSpan.FromMinutes(2),
+    };
+}
 
 static HttpClient CreateGitHubHttp()
 {

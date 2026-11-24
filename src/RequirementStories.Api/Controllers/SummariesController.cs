@@ -5,6 +5,7 @@ using RequirementStories.Application.Generation;
 using RequirementStories.Application.Jobs;
 using RequirementStories.Application.Sources;
 using RequirementStories.Domain;
+using RequirementStories.Api.Summaries;
 using RequirementStories.Infrastructure;
 
 namespace RequirementStories.Api.Controllers;
@@ -20,6 +21,21 @@ public sealed class SummariesController(
     IMcpClient mcp,
     IDocumentReader reader) : ControllerBase
 {
+    // FR-SRC-10: the summary written for one page, shown after Summarise. 404 until one has been written.
+    [HttpGet]
+    public IActionResult Get([FromQuery] string? pageId)
+    {
+        if (string.IsNullOrWhiteSpace(pageId) || !pageId.All(char.IsAsciiDigit))
+            return Problem("a numeric page id is required", statusCode: StatusCodes.Status400BadRequest);
+
+        var settings = runtime.Current;
+        var summary = SummaryFileFinder.Find(Path.Combine(settings.OutputRoot, "userstories", settings.Area), pageId);
+        if (summary is null)
+            return Problem("no summary has been written for this page", statusCode: StatusCodes.Status404NotFound);
+
+        return Ok(new { summary.Title, summary.SourceLocation, summary.GeneratedBy, summary.UpdatedAt, summary.Markdown });
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] SummaryRequest request, CancellationToken ct)
     {
@@ -41,7 +57,7 @@ public sealed class SummariesController(
             return Problem("the page is not in the space named in its URL (FR-SRC-07)", statusCode: StatusCodes.Status400BadRequest);
 
         var source = new ConfluenceMcpSource(mcp, reader, allowed);
-        var options = new GenerationOptions("1.0", Granularity.PerRequirementHeading, settings.GroqModel, ForceRegenerate: false);
+        var options = new GenerationOptions("1.0", Granularity.PerRequirementHeading, settings.LlmModel, ForceRegenerate: false);
         var jobId = Guid.NewGuid().ToString("N");
 
         // Reviewer finding 3: the run does not follow the HTTP request. A client that disconnects does not leave the job

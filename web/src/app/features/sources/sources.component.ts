@@ -1,14 +1,28 @@
+import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../../core/api.service';
-import { SourceItem } from '../../core/models';
+import { ConfluencePage, SourceItem, SummaryDocument } from '../../core/models';
 
 // FR-SRC-01, FR-SRC-02, FR-SRC-04: list the documents in the first allowed root and start a job for the selection.
+// FR-SRC-10: also list the pages of the allowed Confluence spaces, each with a Summarise action and a dialog for the result.
 @Component({
   selector: 'app-sources',
-  imports: [FormsModule],
+  imports: [FormsModule, DatePipe],
   templateUrl: './sources.component.html',
+  styles: [`
+    .summary-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 10; }
+    .summary-dialog {
+      position: fixed; z-index: 11; top: 5vh; left: 50%; transform: translateX(-50%);
+      width: min(760px, 92vw); max-height: 90vh; overflow: auto;
+      background: var(--surface, #fff); color: var(--text, #111);
+      border-radius: 8px; padding: 1.25rem 1.5rem; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    }
+    .summary-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .summary-head h2 { margin: 0; }
+    .summary-text { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 0.95rem; line-height: 1.5; }
+  `],
 })
 export class SourcesComponent {
   private readonly api = inject(ApiService);
@@ -21,6 +35,14 @@ export class SourcesComponent {
   protected readonly submitting = signal(false);
   protected readonly filter = signal('');
   protected destination: 'Local' | 'Brain' = 'Local';
+
+  // Confluence section. It stays hidden when no space is configured or the server is not reachable.
+  protected readonly confluenceSpaces = signal<string[]>([]);
+  protected readonly confluenceSpace = signal('');
+  protected readonly confluencePages = signal<ConfluencePage[]>([]);
+  protected readonly confluenceLoading = signal(false);
+  protected readonly summarising = signal<ReadonlySet<string>>(new Set());
+  protected readonly dialog = signal<SummaryDocument | null>(null);
 
   protected readonly visible = computed(() => {
     const q = this.filter().trim().toLowerCase();
@@ -35,6 +57,16 @@ export class SourcesComponent {
   protected readonly selectedCount = computed(() => this.selected().size);
 
   constructor() {
+    this.api.confluenceSpaces().subscribe({
+      next: (c) => {
+        this.confluenceSpaces.set(c.spaces);
+        if (c.spaces.length > 0) {
+          this.chooseSpace(c.spaces[0]);
+        }
+      },
+      error: () => this.confluenceSpaces.set([]),
+    });
+
     this.api.listItems('root-0').subscribe({
       next: (rows) => {
         this.items.set(rows);
@@ -45,6 +77,57 @@ export class SourcesComponent {
         this.message.set({ kind: 'bad', text: 'Could not list documents. Check the allowed root in settings.' });
       },
     });
+  }
+
+  protected chooseSpace(space: string): void {
+    this.confluenceSpace.set(space);
+    this.confluencePages.set([]);
+    this.confluenceLoading.set(true);
+    this.api.confluencePages(space).subscribe({
+      next: (pages) => {
+        this.confluencePages.set(pages);
+        this.confluenceLoading.set(false);
+      },
+      error: (e) => {
+        this.confluenceLoading.set(false);
+        this.message.set({ kind: 'bad', text: e.error?.detail ?? 'Could not list Confluence pages.' });
+      },
+    });
+  }
+
+  // FR-SRC-10: the summary is written and recorded as a job. Summaries can take a minute or two.
+  protected summarise(page: ConfluencePage): void {
+    this.summarising.update((s) => new Set(s).add(page.pageId));
+    this.api.summarisePage(page.summaryUrl).subscribe({
+      next: (r) => {
+        this.finishSummary(page, { kind: 'info', text: `Summary of "${page.title}" written (${r.status}). It is listed under Jobs.` });
+        this.openSummary(page);
+      },
+      error: (e) => this.finishSummary(page, {
+        kind: 'bad',
+        text: e.error?.reason ?? e.error?.detail ?? `The summary of "${page.title}" could not be created.`,
+      }),
+    });
+  }
+
+  protected closeDialog(): void {
+    this.dialog.set(null);
+  }
+
+  private openSummary(page: ConfluencePage): void {
+    this.api.getSummary(page.pageId).subscribe({
+      next: (summary) => this.dialog.set(summary),
+      error: (e) => this.message.set({ kind: 'bad', text: e.error?.detail ?? 'The summary was written but could not be shown.' }),
+    });
+  }
+
+  private finishSummary(page: ConfluencePage, message: { kind: 'bad' | 'info'; text: string }): void {
+    this.summarising.update((s) => {
+      const next = new Set(s);
+      next.delete(page.pageId);
+      return next;
+    });
+    this.message.set(message);
   }
 
   protected toggle(sourceId: string, checked: boolean): void {

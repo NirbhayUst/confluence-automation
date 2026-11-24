@@ -12,6 +12,60 @@
   </div>
 }
 
+@if (confluenceSpaces().length > 0) {
+  <section class="card" style="margin-bottom: 1.5rem" aria-labelledby="confluence-heading">
+    <div class="row" style="margin-bottom: 0.75rem">
+      <div>
+        <h2 id="confluence-heading" style="margin: 0">Confluence pages</h2>
+        <p class="muted" style="margin: 0.25rem 0 0">Summarise one page at a time. The summary is written to the Local folder.</p>
+      </div>
+      <span class="spacer"></span>
+      <label class="field-label" for="confluence-space">Space</label>
+      <select id="confluence-space" class="input" style="max-width: 260px"
+              [value]="confluenceSpace()"
+              (change)="chooseSpace($any($event.target).value)">
+        @for (space of confluenceSpaces(); track space) {
+          <option [value]="space">{{ space }}</option>
+        }
+      </select>
+    </div>
+
+    @if (confluenceLoading()) {
+      <div class="skeleton" aria-busy="true"></div>
+      <div class="skeleton" style="width: 70%"></div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Page</th>
+              <th scope="col">Last updated</th>
+              <th scope="col" aria-label="Action"></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (page of confluencePages(); track page.pageId) {
+              <tr>
+                <td>{{ page.title }}</td>
+                <td class="muted">{{ page.lastModified | date: 'mediumDate' }}</td>
+                <td style="text-align: right">
+                  <button type="button" class="btn btn-small"
+                          [disabled]="summarising().has(page.pageId)"
+                          (click)="summarise(page)">
+                    {{ summarising().has(page.pageId) ? 'Summarising…' : 'Summarise' }}
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="3" class="muted" style="text-align: center; padding: 1.5rem">No pages in this space.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+}
+
 @if (loading()) {
   <div class="card" aria-busy="true" aria-live="polite">
     <div class="skeleton" style="width: 40%"></div>
@@ -110,5 +164,18 @@
         {{ submitting() ? 'Starting…' : 'Generate user stories' }}
       </button>
     </div>
+  </div>
+}
+
+@if (dialog(); as d) {
+  <div class="summary-backdrop" (click)="closeDialog()"></div>
+  <div class="summary-dialog" role="dialog" aria-modal="true" aria-labelledby="summary-title" (keydown.escape)="closeDialog()">
+    <div class="summary-head">
+      <h2 id="summary-title">{{ d.title }}</h2>
+      <button type="button" class="btn btn-ghost btn-small" autofocus (click)="closeDialog()">Close</button>
+    </div>
+    <p class="muted">Source: <span class="mono">{{ d.sourceLocation }}</span></p>
+    <p class="muted">Model: {{ d.generatedBy }} · Written {{ d.updatedAt | date: 'medium' }}</p>
+    <pre class="summary-text">{{ d.markdown }}</pre>
   </div>
 }

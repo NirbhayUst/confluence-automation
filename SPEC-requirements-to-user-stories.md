@@ -397,7 +397,7 @@ public interface ISensitiveDataScanner
 
 - The pipeline has one generator: `SummaryGenerator`, which calls `ILlmClient` and validates the output against the summary schema (FR-GEN-10). `StoryGenerator` and `RuleBasedStoryGenerator` stay in the code, unchanged, and are not registered (FR-GEN-09, A24).
 - `StoryGenerator` calls a provider through one interface (`ILlmClient`). Provider in v0.9: Groq (cloud, free tier; owner decision 2026-11-20). It replaces the local Ollama model. The API key is `GROQ_API_KEY`, read from the environment only.
-- Model: the `GroqModel` setting (default `llama-3.3-70b-versatile`); confirm the id in the Groq console before the first run. Final choice is a settings value; the owner confirms on the first run (A3).
+- Endpoint and model: the `LlmBaseUrl` setting (default `https://api.groq.com/openai/v1`, https only) and the `LlmModel` setting (default `openai/gpt-oss-120b`). `llama-3.3-70b-versatile` is retiring for free and developer keys, so it is not the default. Both are settings values; the owner confirms the model id in the console before the first run (A3).
 - Free-tier limits are a constraint: they cap requests per minute and per day, and providers change them without notice. A throttled call waits and retries (NFR-03); if the daily cap is hit, the affected items fail with a reason and the owner can rerun them.
 
 ### 8.6 Project Dependency Rules

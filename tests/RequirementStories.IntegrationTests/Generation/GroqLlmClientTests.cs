@@ -15,7 +15,7 @@ public class GroqLlmClientTests
     {
         var queue = new Queue<Func<HttpRequestMessage, HttpResponseMessage>>(replies);
         var handler = new FakeHandler(r => Task.FromResult(queue.Count > 0 ? queue.Dequeue()(r) : Ok("ok")));
-        var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com") };
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com/openai/v1/") };
         return (new GroqLlmClient(http, Key, retryDelay: TimeSpan.Zero), handler);
     }
 
@@ -61,7 +61,7 @@ public class GroqLlmClientTests
     public async Task Missing_key_fails_without_sending_anything()
     {
         var handler = new FakeHandler(_ => throw new InvalidOperationException("should not be called"));
-        var client = new GroqLlmClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com") }, "", retryDelay: TimeSpan.Zero);
+        var client = new GroqLlmClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com/openai/v1/") }, "", retryDelay: TimeSpan.Zero);
 
         var act = () => client.CompleteAsync("p", "m", CancellationToken.None);
 
@@ -84,7 +84,7 @@ public class GroqLlmClientTests
     public async Task Client_timeout_is_reported_as_HttpRequestException()
     {
         var handler = new FakeHandler(_ => throw new TaskCanceledException("timed out"));
-        var client = new GroqLlmClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com") }, Key, retryDelay: TimeSpan.Zero);
+        var client = new GroqLlmClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.groq.com/openai/v1/") }, Key, retryDelay: TimeSpan.Zero);
 
         var act = () => client.CompleteAsync("p", "m", CancellationToken.None);
 

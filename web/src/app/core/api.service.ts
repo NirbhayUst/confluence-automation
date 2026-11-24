@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { CreateJobRequest, Job, SettingsDto, SourceItem, SourceRoot } from './models';
+import { ConfluencePage, ConfluenceSpaces, CreateJobRequest, Job, SettingsDto, SourceItem, SourceRoot, SummaryDocument, SummaryResult } from './models';
 
 // The only HTTP client in the app (SPEC 8.7). Paths are relative and go through the dev proxy.
 @Injectable({ providedIn: 'root' })
@@ -15,6 +15,24 @@ export class ApiService {
 
   listItems(sourceId: string): Observable<SourceItem[]> {
     return this.http.get<SourceItem[]>(`${this.base}/sources/${encodeURIComponent(sourceId)}/items`);
+  }
+
+  confluenceSpaces(): Observable<ConfluenceSpaces> {
+    return this.http.get<ConfluenceSpaces>(`${this.base}/confluence/spaces`);
+  }
+
+  confluencePages(space: string): Observable<ConfluencePage[]> {
+    return this.http.get<ConfluencePage[]>(`${this.base}/confluence/pages`, { params: { space } });
+  }
+
+  // FR-SRC-10: the summary written for a page. 404 until one exists.
+  getSummary(pageId: string): Observable<SummaryDocument> {
+    return this.http.get<SummaryDocument>(`${this.base}/summaries`, { params: { pageId } });
+  }
+
+  // FR-SRC-10: a 422 means the summary was not written; its body carries the reason.
+  summarisePage(pageUrl: string): Observable<SummaryResult> {
+    return this.http.post<SummaryResult>(`${this.base}/summaries`, { pageUrl });
   }
 
   createJob(request: CreateJobRequest): Observable<{ id: string; status: string }> {

@@ -53,7 +53,7 @@ public class ConfluenceLiveJobTests
 
         var file = host.OnlyMarkdownFile();
         file.Should().Contain("source_location: \"" + PageUrl + "\"");
-        file.Should().Contain("generated_by: \"llama-3.3-70b-versatile\"");
+        file.Should().Contain("generated_by: \"openai/gpt-oss-120b\"");
         file.Should().Contain("## Summary");
         file.Should().Contain("## Key Points");
         file.Should().Contain("## Open Questions");

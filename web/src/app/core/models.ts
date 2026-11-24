@@ -46,6 +46,34 @@ export interface CreateJobRequest {
   destination: 'Local' | 'Brain';
 }
 
+// FR-SRC-10: a page in an allowed Confluence space. summaryUrl is the full URL the summary endpoint takes.
+export interface ConfluencePage {
+  pageId: string;
+  title: string;
+  lastModified: string;
+  summaryUrl: string;
+}
+
+// The summary written for one page, without its front matter.
+export interface SummaryDocument {
+  title: string;
+  sourceLocation: string;
+  generatedBy: string;
+  updatedAt: string;
+  markdown: string;
+}
+
+export interface ConfluenceSpaces {
+  host: string;
+  spaces: string[];
+}
+
+export interface SummaryResult {
+  id: string;
+  status: string;
+  reason?: string;
+}
+
 export interface SettingsDto {
   outputRoot: string;
   area: string;
