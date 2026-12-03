@@ -35,6 +35,10 @@ public sealed record AppSettings
     public string LlmBaseUrl { get; init; } = "https://api.groq.com/openai/v1";
     public string LlmModel { get; init; } = "openai/gpt-oss-120b";
 
+    // "Generate from all three": the Claude Code executable used for the headless runs. Uses the login on this machine.
+    // Set this to the full path if "claude" is not on PATH.
+    public string ClaudeCodePath { get; init; } = "claude";
+
     // FR-SRC-05, FR-SRC-08, FR-SRC-09: the MCP server command and arguments. The token is never here;
     // the server reads CONFLUENCE_API_TOKEN from the environment (FR-CFG-02).
     public string ConfluenceCommand { get; init; } = string.Empty;

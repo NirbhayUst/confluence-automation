@@ -68,6 +68,8 @@ builder.Services.AddScoped(sp => new JobRunner(
     sp.GetRequiredService<IJobStore>(),
     Path.GetFullPath(settings.OutputRoot)));
 builder.Services.AddSingleton<JobService>();
+// "Generate from all three": in-memory status of each click.
+builder.Services.AddSingleton<RequirementStories.Api.RequirementDocs.RequirementDocRunStore>();
 
 // FR-SRC-05, FR-SRC-08: the Confluence MCP client. The server process starts on first use, so nothing runs while
 // schedules are off. With no command configured, every call fails with a clear message (NotConfiguredMcpClient).

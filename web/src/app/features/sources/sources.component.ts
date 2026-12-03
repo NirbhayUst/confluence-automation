@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../../core/api.service';
-import { ConfluencePage, SourceItem, SummaryDocument } from '../../core/models';
+import { ConfluencePage, RequirementDocRunStatus, SourceItem, SummaryDocument } from '../../core/models';
 
 // FR-SRC-01, FR-SRC-02, FR-SRC-04: list the documents in the first allowed root and start a job for the selection.
 // FR-SRC-10: also list the pages of the allowed Confluence spaces, each with a Summarise action and a dialog for the result.
@@ -43,6 +43,9 @@ export class SourcesComponent {
   protected readonly confluenceLoading = signal(false);
   protected readonly summarising = signal<ReadonlySet<string>>(new Set());
   protected readonly dialog = signal<SummaryDocument | null>(null);
+  // "Generate from all three": the page being generated and the last result shown for it.
+  protected readonly generatingAll = signal<ReadonlySet<string>>(new Set());
+  protected readonly docRunResult = signal<{ title: string; run: RequirementDocRunStatus } | null>(null);
 
   protected readonly visible = computed(() => {
     const q = this.filter().trim().toLowerCase();
@@ -108,6 +111,54 @@ export class SourcesComponent {
         text: e.error?.reason ?? e.error?.detail ?? `The summary of "${page.title}" could not be created.`,
       }),
     });
+  }
+
+  // "Generate from all three": one click starts three headless runs on the server and polls until they finish.
+  protected generateAll(page: ConfluencePage): void {
+    this.generatingAll.update((s) => new Set(s).add(page.pageId));
+    this.docRunResult.set(null);
+    this.api.startRequirementDocs(page.summaryUrl).subscribe({
+      next: ({ runId }) => this.pollDocRun(page, runId),
+      error: (e) => this.finishGenerateAll(page, {
+        kind: 'bad',
+        text: e.error?.detail ?? `The documents for "${page.title}" could not be started.`,
+      }),
+    });
+  }
+
+  // Each poll shows the state of the three generators as it stands, so the table fills in while the runs go on.
+  private pollDocRun(page: ConfluencePage, runId: string): void {
+    this.api.getRequirementDocRun(runId).subscribe({
+      next: (run) => {
+        this.docRunResult.set({ title: page.title, run });
+        if (run.status === 'Running') {
+          setTimeout(() => this.pollDocRun(page, runId), 5000);
+          return;
+        }
+        const saved = run.generators.filter((g) => g.state === 'Saved').length;
+        this.finishGenerateAll(page, {
+          kind: saved > 0 ? 'info' : 'bad',
+          text: `Generated ${saved} of 3 documents for "${page.title}".`,
+        });
+      },
+      error: (e) => this.finishGenerateAll(page, {
+        kind: 'bad',
+        text: e.error?.detail ?? `The status of "${page.title}" could not be read.`,
+      }),
+    });
+  }
+
+  private finishGenerateAll(page: ConfluencePage, message: { kind: 'bad' | 'info'; text: string }): void {
+    this.generatingAll.update((s) => {
+      const next = new Set(s);
+      next.delete(page.pageId);
+      return next;
+    });
+    this.message.set(message);
+  }
+
+  protected closeDocRun(): void {
+    this.docRunResult.set(null);
   }
 
   protected closeDialog(): void {

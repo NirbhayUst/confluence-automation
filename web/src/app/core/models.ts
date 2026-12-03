@@ -68,6 +68,20 @@ export interface ConfluenceSpaces {
   spaces: string[];
 }
 
+// "Generate from all three": one row per generator (Superpowers, SpecKit, Claude), in this order.
+export interface RequirementDocGeneratorProgress {
+  generator: string;
+  state: 'Waiting' | 'Running' | 'Saved' | 'Failed';
+  path?: string | null;
+  reason?: string | null;
+}
+
+export interface RequirementDocRunStatus {
+  status: 'Running' | 'Finished' | 'Failed';
+  reason?: string | null;
+  generators: RequirementDocGeneratorProgress[];
+}
+
 export interface SummaryResult {
   id: string;
   status: string;

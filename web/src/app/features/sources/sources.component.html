@@ -54,6 +54,11 @@
                           (click)="summarise(page)">
                     {{ summarising().has(page.pageId) ? 'Summarising…' : 'Summarise' }}
                   </button>
+                  <button type="button" class="btn btn-small"
+                          [disabled]="generatingAll().has(page.pageId)"
+                          (click)="generateAll(page)">
+                    {{ generatingAll().has(page.pageId) ? 'Generating…' : 'Generate from all three' }}
+                  </button>
                 </td>
               </tr>
             } @empty {
@@ -165,6 +170,33 @@
       </button>
     </div>
   </div>
+}
+
+@if (docRunResult(); as r) {
+  <section class="card" style="margin-top: 1rem">
+    <div class="summary-head">
+      <h2 style="margin: 0">Documents for "{{ r.title }}"</h2>
+      <button type="button" class="btn btn-ghost btn-small" (click)="closeDocRun()">Close</button>
+    </div>
+    <table class="table">
+      <thead><tr><th>Generator</th><th>Result</th></tr></thead>
+      <tbody>
+        @for (g of r.run.generators; track g.generator) {
+          <tr>
+            <td>{{ g.generator }}</td>
+            <td>
+              @switch (g.state) {
+                @case ('Saved') { <span class="mono">{{ g.path }}</span> }
+                @case ('Failed') { <span class="muted">{{ g.reason }}</span> }
+                @case ('Running') { <span>Running…</span> }
+                @default { <span class="muted">Waiting</span> }
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
 }
 
 @if (dialog(); as d) {
