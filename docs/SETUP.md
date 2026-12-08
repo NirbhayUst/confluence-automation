@@ -164,7 +164,8 @@ Settings live in `src/RequirementStories.Api/appsettings.json`, under `App`:
 | `ConfluenceSpaces` | Allow-list of space keys. Root URLs in other spaces are rejected |
 | `DatabasePath` | SQLite file for job status |
 
-Set the three values that are specific to you:
+Set the values that are specific to you in `appsettings.json`. `ConfluenceSpaces` holds a placeholder in git, so set it
+through an environment variable (below):
 
 ```json
 "App": {
@@ -177,12 +178,15 @@ Set the three values that are specific to you:
 
 The space key is in the Confluence URL after `/wiki/spaces/`. A personal space starts with `~`.
 
-To keep personal values out of git, override them with environment variables instead of editing the file. Use a double
-underscore for nesting and for list items:
+**Set the space allow-list with an environment variable, not in the file.** Environment variables override
+`appsettings.json` by key. Use a double underscore for nesting and for list items:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('App__ConfluenceSpaces__0', '<space-key>', 'User')
 ```
+
+Close and reopen the terminal, then start the API. The placeholder `<space-key>` is not a real space, so a job with
+the placeholder in place is rejected with "space is not on the allow-list". That is the intended failure.
 
 ---
 
