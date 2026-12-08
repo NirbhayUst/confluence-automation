@@ -1,12 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
-using RequirementStories.Application.Jobs;
+using RequirementStories.Application.Pipeline;
 using RequirementStories.Domain;
 
 namespace RequirementStories.Infrastructure;
 
-// NFR-04: the jobs table. Status is a column for queries; the full job is kept as JSON so the schema stays small.
+// The jobs table. Status is a column for queries; the full job is kept as JSON so the schema stays small.
 public sealed class JobRow
 {
     public string Id { get; set; } = string.Empty;
@@ -19,9 +19,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<JobRow> Jobs => Set<JobRow>();
 
-    // FR-TRC-02: the last published hash per source.
-    public DbSet<PublishedFileRow> PublishedFiles => Set<PublishedFileRow>();
-
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<JobRow>(b =>
@@ -31,17 +28,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(j => j.Status).HasMaxLength(32);
             b.HasIndex(j => j.Status);
         });
-
-        modelBuilder.Entity<PublishedFileRow>(b =>
-        {
-            b.HasKey(p => p.SourceId);
-            b.Property(p => p.SourceId).HasMaxLength(128);
-            b.Property(p => p.ContentHash).HasMaxLength(128);
-        });
     }
 }
 
-// FR-JOB-01..02: job state persisted in SQLite (EF Core), readable again after a restart.
+// Job state persisted in SQLite (EF Core), readable again after a restart.
 public sealed class EfJobStore(AppDbContext db) : IJobStore
 {
     private static readonly JsonSerializerOptions Json = new()

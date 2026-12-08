@@ -3,17 +3,9 @@ using RequirementStories.Domain;
 
 namespace RequirementStories.UnitTests;
 
-// FR-JOB-01, FR-JOB-03: job status moves only along allowed transitions; cancellation is allowed only while Queued or Generating.
+// A job moves only forward: Queued, Parsing, Generating, Publishing, then Published or Failed.
 public class JobStatusTransitionsTests
 {
-    [Fact]
-    public void Illegal_transition_is_rejected()
-    {
-        var act = () => JobStatusTransitions.Transition(JobStatus.Published, JobStatus.Generating);
-
-        act.Should().Throw<InvalidOperationException>();
-    }
-
     [Fact]
     public void Happy_path_is_allowed_in_order()
     {
@@ -25,13 +17,23 @@ public class JobStatusTransitionsTests
 
     [Theory]
     [InlineData(JobStatus.Queued)]
-    [InlineData(JobStatus.Generating)]
-    public void Cancel_is_allowed_while_queued_or_generating(JobStatus from) =>
-        JobStatusTransitions.CanTransition(from, JobStatus.Cancelled).Should().BeTrue();
-
-    [Theory]
     [InlineData(JobStatus.Parsing)]
+    [InlineData(JobStatus.Generating)]
     [InlineData(JobStatus.Publishing)]
-    public void Cancel_is_refused_once_parsing_or_publishing(JobStatus from) =>
-        JobStatusTransitions.CanTransition(from, JobStatus.Cancelled).Should().BeFalse();
+    public void Any_inflight_status_can_fail(JobStatus from) =>
+        JobStatusTransitions.CanTransition(from, JobStatus.Failed).Should().BeTrue();
+
+    [Fact]
+    public void Published_cannot_go_back_to_generating()
+    {
+        var act = () => JobStatusTransitions.Transition(JobStatus.Published, JobStatus.Generating);
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Failed_is_terminal()
+    {
+        JobStatusTransitions.CanTransition(JobStatus.Failed, JobStatus.Published).Should().BeFalse();
+    }
 }

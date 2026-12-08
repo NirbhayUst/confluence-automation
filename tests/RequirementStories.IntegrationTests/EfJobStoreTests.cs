@@ -1,13 +1,13 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using RequirementStories.Application.Jobs;
+using RequirementStories.Application.Pipeline;
 using RequirementStories.Domain;
 using RequirementStories.Infrastructure;
 using RequirementStories.IntegrationTests.Fixtures;
 
 namespace RequirementStories.IntegrationTests;
 
-// FR-JOB-01, FR-JOB-02, NFR-04: job state survives a restart because it lives in SQLite.
+// Job state survives a restart because it lives in SQLite.
 public class EfJobStoreTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "rs-db-" + Guid.NewGuid().ToString("N"));
@@ -19,15 +19,17 @@ public class EfJobStoreTests : IDisposable
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={DbPath}").Options;
         var context = new AppDbContext(options);
-        context.Database.EnsureCreated();
+        DatabaseSchema.Ensure(context);
         return context;
     }
 
     private static Job SampleJob(string id, JobStatus status) => new(
-        id, status, Destination.Brain, "auth", "claude-sonnet-5-5", "1.0", Granularity.PerRequirementHeading,
-        DateTimeOffset.UnixEpoch, null, null,
-        [new JobItem("docs/login.md", JobItemResult.Generated, null), new JobItem("docs/x.md", JobItemResult.Blocked, "Blocked")],
-        ["https://github.com/example/brain/pull/3"], "example/brain", 120, 340);
+        id, status, "CashPayment", "2064385", DateTimeOffset.UnixEpoch, null, null,
+        [
+            new JobItem("1", "Functional/FD - Payment", JobItemResult.Generated, null),
+            new JobItem("2", "BRD/Risky", JobItemResult.Blocked, "Blocked: sensitive data detected"),
+        ],
+        ["brain/userstories/general/cashpayment/functional.md"]);
 
     [Fact]
     public async Task Save_and_get_round_trips_the_job()
@@ -52,9 +54,9 @@ public class EfJobStoreTests : IDisposable
 
         await using var second = NewContext();
         var store = new EfJobStore(second);
-        var runner = new JobRunner(
-            new Fakes.NoSource(), new Fakes.NoScanner(), new Fakes.NoGenerator(), new Fakes.NoRenderer(),
-            new Fakes.NoPublisher(), new Fakes.NoWriter(), store, "out");
+        var runner = new PipelineRunner(
+            new Fakes.NoCollector(), new Fakes.NoScanner(), new Fakes.NoReader(), new Fakes.NoLlm(), new Fakes.NoAgent(),
+            new Fakes.NoPrompts(), new Fakes.NoWriter(), store, new PipelineOptions("general", "m", 1000));
 
         await runner.RecoverInterruptedAsync(CancellationToken.None);
 

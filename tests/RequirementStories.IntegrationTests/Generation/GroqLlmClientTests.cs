@@ -32,7 +32,7 @@ public class GroqLlmClientTests
         var body = JsonNode.Parse(handler.LastBody!)!.AsObject();
         body["model"]!.GetValue<string>().Should().Be("llama-3.3-70b-versatile");
         body["temperature"]!.GetValue<int>().Should().Be(0);
-        body["response_format"]!["type"]!.GetValue<string>().Should().Be("json_object");
+        body["response_format"].Should().BeNull("the consolidation reply is marked text, not JSON");
         body["messages"]![0]!["content"]!.GetValue<string>().Should().Be("prompt text");
     }
 

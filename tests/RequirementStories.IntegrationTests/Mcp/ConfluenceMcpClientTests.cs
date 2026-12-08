@@ -4,17 +4,10 @@ using RequirementStories.Infrastructure;
 
 namespace RequirementStories.IntegrationTests.Mcp;
 
-// FR-SRC-05, FR-SRC-09: the Confluence mapping onto two MCP tools. Synthetic fixtures only.
-// Ruling (Task 5): placed in IntegrationTests because the client is in Infrastructure (ProjectReferenceRulesTests).
+// The Confluence tools mapped onto IMcpClient. Synthetic fixtures only.
+// Tool names and argument names were confirmed against the installed mcp-atlassian 0.24.6 tools/list.
 public class ConfluenceMcpClientTests
 {
-    private const string SearchText = """
-        [
-          {"id":"111","title":"Alpha","url":"https://example.invalid/wiki/spaces/DEMO/pages/111","updated":"2026-11-19 13:10:29 India Standard Time","space":{"key":"DEMO"}},
-          {"id":"222","title":"Beta","url":"https://example.invalid/wiki/spaces/DEMO/pages/222","updated":"2026-11-18 09:00:00 UTC","space":{"key":"DEMO"}}
-        ]
-        """;
-
     private const string PageText = """
         {"metadata":{"id":"111","title":"Alpha","url":"https://example.invalid/wiki/spaces/DEMO/pages/111",
           "updated":"2026-11-19 13:10:29 India Standard Time","space":{"key":"DEMO"},
@@ -22,39 +15,7 @@ public class ConfluenceMcpClientTests
         """;
 
     [Fact]
-    public async Task Parses_search_results_to_summaries()
-    {
-        var (client, _) = Build(SearchText);
-
-        var pages = await client.ListPagesAsync("DEMO", CancellationToken.None);
-
-        pages.Select(p => (p.PageId, p.Title)).Should().Equal(("111", "Alpha"), ("222", "Beta"));
-        pages[0].Url.Should().Be("https://example.invalid/wiki/spaces/DEMO/pages/111");
-    }
-
-    [Fact]
-    public async Task Parses_updated_with_zone_name()
-    {
-        var (client, _) = Build(SearchText);
-
-        var pages = await client.ListPagesAsync("DEMO", CancellationToken.None);
-
-        pages[0].LastModified.Should().Be(new DateTimeOffset(2026, 11, 19, 13, 10, 29, TimeSpan.FromHours(5.5)));
-    }
-
-    [Fact]
-    public async Task Unknown_zone_falls_back_to_UTC()
-    {
-        const string text = """[{"id":"9","title":"Gamma","url":"u","updated":"2026-11-19 10:00:00 Made Up Time","space":{"key":"DEMO"}}]""";
-        var (client, _) = Build(text);
-
-        var pages = await client.ListPagesAsync("DEMO", CancellationToken.None);
-
-        pages[0].LastModified.Should().Be(new DateTimeOffset(2026, 11, 19, 10, 0, 0, TimeSpan.Zero));
-    }
-
-    [Fact]
-    public async Task Get_page_returns_storage_body_and_space_key()
+    public async Task Get_page_returns_body_and_space_key()
     {
         var (client, _) = Build(PageText);
 
@@ -75,47 +36,114 @@ public class ConfluenceMcpClientTests
         var args = ToolArguments(transport, "confluence_get_page");
         args["convert_to_markdown"]!.GetValue<bool>().Should().BeTrue();
         args["page_id"]!.GetValue<string>().Should().Be("111");
-        args["include_metadata"]!.GetValue<bool>().Should().BeTrue();
     }
 
     [Fact]
-    public async Task Search_quotes_space_key_and_sends_filter_and_limit()
+    public async Task Children_query_uses_the_parent_operator_and_returns_pages_and_folders()
     {
-        var (client, transport) = Build("[]");
+        const string text = """
+            [{"id":"2162689","type":"folder","title":"Functional","url":"u1","space":{"key":"~ABC"}},
+             {"id":"1114121","type":"page","title":"functional Document","url":"u2","space":{"key":"~ABC"}}]
+            """;
+        var (client, transport) = Build(text);
 
-        await client.ListPagesAsync("~ABC", CancellationToken.None);
+        var children = await client.GetChildrenAsync("2064385", CancellationToken.None);
 
-        var args = ToolArguments(transport, "confluence_search");
-        args["query"]!.GetValue<string>().Should().Be("space = \"~ABC\" AND type = page");
-        args["spaces_filter"]!.GetValue<string>().Should().Be("~ABC");
-        args["limit"]!.GetValue<int>().Should().Be(50);
+        ToolArguments(transport, "confluence_search")["query"]!.GetValue<string>().Should().Be("parent = 2064385");
+        children.Select(c => (c.Id, c.Type)).Should().Equal(("2162689", "folder"), ("1114121", "page"));
     }
 
-    // Reviewer finding 8: a listing that fills the page limit may be truncated. It must be an error, not a silent cut.
+    // A full result may be cut off; the search has no paging parameter, so it must be an error.
     [Fact]
-    public async Task Listing_at_the_page_limit_is_an_error_not_silent_truncation()
+    public async Task Children_at_the_search_limit_are_an_error_not_a_silent_cut()
     {
-        var items = string.Join(",", Enumerable.Range(1, 50).Select(i =>
-            "{\"id\":\"" + i + "\",\"title\":\"T" + i + "\",\"url\":\"u\",\"updated\":\"2026-11-19 10:00:00 UTC\",\"space\":{\"key\":\"DEMO\"}}"));
+        var items = string.Join(",", Enumerable.Range(1, ConfluenceMcpClient.SearchLimit).Select(i =>
+            "{\"id\":\"" + i + "\",\"type\":\"page\",\"title\":\"T\",\"url\":\"u\",\"space\":{\"key\":\"DEMO\"}}"));
         var (client, _) = Build("[" + items + "]");
 
-        var act = () => client.ListPagesAsync("DEMO", CancellationToken.None);
+        var act = () => client.GetChildrenAsync("1", CancellationToken.None);
 
         await act.Should().ThrowAsync<McpToolException>().WithMessage("*50*");
     }
 
-    // Reviewer finding 7: the URL path checks the page's real space with a search that returns no body.
     [Fact]
-    public async Task Page_in_space_check_searches_by_id_and_space_without_reading_the_body()
+    public async Task Find_in_space_matches_id_and_space()
     {
-        var (client, transport) = Build("[{\"id\":\"111\"}]");
+        const string text = """[{"id":"2064385","type":"folder","title":"CashPayment","url":"u","space":{"key":"~ABC"}}]""";
+        var (client, transport) = Build(text);
 
-        var inSpace = await client.PageIsInSpaceAsync("111", "DEMO", CancellationToken.None);
+        var node = await client.FindInSpaceAsync("2064385", "~ABC", CancellationToken.None);
 
-        inSpace.Should().BeTrue();
-        var args = ToolArguments(transport, "confluence_search");
-        args["query"]!.GetValue<string>().Should().Be("id = 111 AND space = \"DEMO\"");
-        transport.Sent.Should().NotContain(s => s.Contains("confluence_get_page"));
+        node!.Title.Should().Be("CashPayment");
+        ToolArguments(transport, "confluence_search")["query"]!.GetValue<string>().Should().Be("id = 2064385 AND space = \"~ABC\"");
+    }
+
+    [Fact]
+    public async Task Find_in_space_returns_null_when_the_node_is_in_another_space()
+    {
+        const string text = """[{"id":"2064385","type":"folder","title":"X","url":"u","space":{"key":"DEMO"}}]""";
+        var (client, _) = Build(text);
+
+        (await client.FindInSpaceAsync("2064385", "~ABC", CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Labels_are_read_from_name_fields()
+    {
+        var (client, _) = Build("""[{"id":"1","name":"superseded"},{"id":"2","name":"reviewed"}]""");
+
+        var labels = await client.GetLabelsAsync("9", CancellationToken.None);
+
+        labels.Should().Equal("superseded", "reviewed");
+    }
+
+    [Fact]
+    public async Task Attachments_are_read_from_the_result_object()
+    {
+        const string text = """
+            {"success":true,"attachments":[{"id":"att-1","title":"flow.docx","media_type":"application/vnd.openxmlformats","file_size":1200}],"total":1}
+            """;
+        var (client, transport) = Build(text);
+
+        var attachments = await client.GetAttachmentsAsync("111", CancellationToken.None);
+
+        attachments.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new McpAttachment("att-1", "flow.docx", "application/vnd.openxmlformats", 1200));
+        ToolArguments(transport, "confluence_get_attachments")["content_id"]!.GetValue<string>().Should().Be("111");
+    }
+
+    [Fact]
+    public async Task Download_decodes_base64_content()
+    {
+        var (client, _) = Build("""{"content_base64":"aGVsbG8="}""");
+
+        var bytes = await client.DownloadAttachmentAsync("att-1", CancellationToken.None);
+
+        System.Text.Encoding.UTF8.GetString(bytes).Should().Be("hello");
+    }
+
+    [Fact]
+    public async Task Download_in_an_unknown_format_is_an_error()
+    {
+        var (client, _) = Build("""{"path":"/tmp/x"}""");
+
+        var act = () => client.DownloadAttachmentAsync("att-1", CancellationToken.None);
+
+        await act.Should().ThrowAsync<McpToolException>();
+    }
+
+    [Fact]
+    public void Parses_updated_with_zone_name()
+    {
+        ConfluenceMcpClient.ParseUpdated("2026-11-19 13:10:29 India Standard Time")
+            .Should().Be(new DateTimeOffset(2026, 11, 19, 13, 10, 29, TimeSpan.FromHours(5.5)));
+    }
+
+    [Fact]
+    public void Unknown_zone_falls_back_to_UTC()
+    {
+        ConfluenceMcpClient.ParseUpdated("2026-11-19 10:00:00 Made Up Time")
+            .Should().Be(new DateTimeOffset(2026, 11, 19, 10, 0, 0, TimeSpan.Zero));
     }
 
     private static (ConfluenceMcpClient client, ToolTransport transport) Build(string toolText)

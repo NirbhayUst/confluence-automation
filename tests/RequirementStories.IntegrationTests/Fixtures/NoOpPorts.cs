@@ -1,20 +1,17 @@
+using RequirementStories.Application.Collection;
 using RequirementStories.Application.Generation;
-using RequirementStories.Application.Jobs;
-using RequirementStories.Application.Publishing;
+using RequirementStories.Application.Pipeline;
 using RequirementStories.Application.Security;
 using RequirementStories.Application.Sources;
-using RequirementStories.Domain;
 
 namespace RequirementStories.IntegrationTests.Fixtures;
 
 // Ports that must never be called in a test that only exercises recovery. Calling one fails the test loudly.
 public static class Fakes
 {
-    public sealed class NoSource : IRequirementSource
+    public sealed class NoCollector : IConfluenceCollector
     {
-        public string Kind => "none";
-        public Task<IReadOnlyList<SourceDescriptor>> ListItemsAsync(SourceQuery query, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
-        public Task<SourceItem> GetItemAsync(string sourceId, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
+        public Task<CollectedProject> CollectAsync(string spaceKey, string rootFolderId, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
     }
 
     public sealed class NoScanner : ISensitiveDataScanner
@@ -22,23 +19,29 @@ public static class Fakes
         public ScanResult Scan(string text, int chunkSize = 60_000) => throw new InvalidOperationException("unexpected call");
     }
 
-    public sealed class NoGenerator : IStoryGenerator
+    public sealed class NoReader : IDocumentReader
     {
-        public Task<GenerationOutcome> GenerateAsync(SourceItem item, GenerationOptions options, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
+        public Task<ParsedFile> ReadFileAsync(string path, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
+        public Task<ParsedFile> ParseBytesAsync(byte[] bytes, string extension, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
     }
 
-    public sealed class NoRenderer : IMarkdownRenderer
+    public sealed class NoLlm : ILlmClient
     {
-        public RenderedFile Render(StorySet set, PublicationContext context) => throw new InvalidOperationException("unexpected call");
+        public Task<string> CompleteAsync(string prompt, string model, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
     }
 
-    public sealed class NoPublisher : IBrainPublisher
+    public sealed class NoAgent : IHeadlessAgent
     {
-        public Task<IReadOnlyList<DocumentPublication>> PublishAsync(IReadOnlyList<DocumentFiles> documents, PublishOptions options, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
+        public Task<HeadlessResult> RunAsync(string prompt, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
+    }
+
+    public sealed class NoPrompts : IPromptLibrary
+    {
+        public string Load(string name) => throw new InvalidOperationException("unexpected call");
     }
 
     public sealed class NoWriter : IOutputWriter
     {
-        public Task<WriteResult> WriteAsync(IReadOnlyList<RenderedFile> files, string outputRoot, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
+        public Task<string> WriteAsync(string relativePath, string content, CancellationToken ct) => throw new InvalidOperationException("unexpected call");
     }
 }

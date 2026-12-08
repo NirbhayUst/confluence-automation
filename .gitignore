@@ -6,9 +6,17 @@ obj/
 *.db
 .stage-*/
 .backup-*/
-web/node_modules/
-web/dist/
-web/.angular/
 .mcp.json
 *.db-shm
 *.db-wal
+
+# Local secrets and per-machine settings
+.env
+.env.*
+.claude/settings.local.json
+*.log
+
+# Generated specs and consolidated documents (the pipeline output). Keep the folder structure.
+/brain/**
+!/brain/**/
+!/brain/**/.gitkeep

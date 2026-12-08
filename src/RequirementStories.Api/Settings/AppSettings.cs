@@ -1,67 +1,44 @@
-using RequirementStories.Domain;
-
 namespace RequirementStories.Api.Settings;
 
-// FR-CFG-01: settings managed from configuration. Defaults follow SPEC 7.3, 5.4 and 5.2.
+// Settings come from configuration. Secrets never do: they are read from environment variables by name.
 public sealed record AppSettings
 {
-    // FR-SRC-01, A16: the only roots the application may read from in v1.
-    public IReadOnlyList<string> AllowedRoots { get; init; } = ["brain/requirements"];
-
-    // FR-OUT-01: the local output folder; the default is the brain/ folder at the repo root.
+    // Where outputs go, relative to the repository root: brain/userstories/<area>/<project>/.
     public string OutputRoot { get; init; } = "brain";
-
-    // A1: area names come from this setting, never from the source path.
     public string Area { get; init; } = "general";
 
-    // Anthropic model ID; configurable (FR-GEN-01).
-    public string Model { get; init; } = "claude-sonnet-5-5";
+    // The prompt files (constitution.md, setup.md, ...), relative to the repository root.
+    public string PromptsFolder { get; init; } = "prompts";
 
-    // FR-PRS-03: chunk budget in characters.
+    // Characters of source text sent to Grok in one request. A larger root folder is split into batches.
     public int TokenBudgetChars { get; init; } = 60000;
 
-    // FR-OUT-02: default destination is local.
-    public Destination Destination { get; init; } = Destination.Local;
-
-    // FR-GH-01: repository and base branch used for publication. The owner sets the repository.
-    public string GitHubRepo { get; init; } = string.Empty;
-    public string GitHubBranch { get; init; } = "main";
-
-    // NFR-04: the SQLite file that holds jobs.
-    public string DatabasePath { get; init; } = "requirement-stories.db";
-
-    // FR-GEN-08, A3 (owner, 2026-11-20): the LLM endpoint and model. Default is Groq; the key is GROQ_API_KEY.
-    // The base URL must be https, because the key is sent with every request. The chat path is "chat/completions".
+    // Grok (the consolidation step). The default is Groq's OpenAI-compatible endpoint. The base URL must be https,
+    // because the key is sent with every request. To use another OpenAI-compatible provider, change the three values
+    // below (base URL, model, key variable); no code change is needed.
     public string LlmBaseUrl { get; init; } = "https://api.groq.com/openai/v1";
     public string LlmModel { get; init; } = "openai/gpt-oss-120b";
+    public string LlmApiKeyVariable { get; init; } = "GROQ_API_KEY";
 
-    // "Generate from all three": the Claude Code executable used for the headless runs. Uses the login on this machine.
-    // Set this to the full path if "claude" is not on PATH.
+    // The Claude Code executable used for the Superpower and SpecKit runs. Set the full path if "claude" is not on PATH.
     public string ClaudeCodePath { get; init; } = "claude";
 
-    // FR-SRC-05, FR-SRC-08, FR-SRC-09: the MCP server command and arguments. The token is never here;
-    // the server reads CONFLUENCE_API_TOKEN from the environment (FR-CFG-02).
+    // The Confluence MCP server (mcp-atlassian) and its arguments. CONFLUENCE_URL, CONFLUENCE_USERNAME and
+    // CONFLUENCE_API_TOKEN are read by that server from the environment, not from here.
     public string ConfluenceCommand { get; init; } = string.Empty;
-
-    // FR-SRC-10: the Confluence site host, for example "your-site.atlassian.net". A page URL on any other host is rejected.
-    public string ConfluenceHost { get; init; } = string.Empty;
     public IReadOnlyList<string> ConfluenceArgs { get; init; } = ["--read-only"];
 
-    // FR-SRC-07, A19: the allow-list of Confluence space keys. The owner sets these in user configuration.
+    // The site host, for example "your-site.atlassian.net". A root URL on any other host is rejected.
+    public string ConfluenceHost { get; init; } = string.Empty;
+
+    // The allow-list of space keys. Pages and folders outside these spaces are never read.
     public IReadOnlyList<string> ConfluenceSpaces { get; init; } = [];
 
-    // FR-AUT-01: schedules are off by default and live in configuration in v0.9.
-    public bool SchedulesEnabled { get; init; } = false;
-    public IReadOnlyList<ScheduleSettings> Schedules { get; init; } = [];
+    // The SQLite file that holds jobs.
+    public string DatabasePath { get; init; } = "requirement-stories.db";
 }
 
-// FR-AUT-01: one scheduled run per space.
-public sealed record ScheduleSettings(string Name, string Space, int IntervalHours, string Destination);
-
-// FR-CFG-02: secrets come only from environment variables, never from configuration files.
 public static class EnvironmentSecrets
 {
-    public static string? AnthropicApiKey => Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
-    public static string? GitHubToken => Environment.GetEnvironmentVariable("GITHUB_TOKEN");
-    public static string? GroqApiKey => Environment.GetEnvironmentVariable("GROQ_API_KEY");
+    public static string? Get(string variableName) => Environment.GetEnvironmentVariable(variableName);
 }

@@ -26,8 +26,7 @@ public sealed class GroqLlmClient(HttpClient http, string apiKey, TimeSpan? retr
             ["model"] = model,
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
             ["temperature"] = 0,
-            // The schema check and retry are ours (SummaryGenerator); JSON mode asks the model for JSON only.
-            ["response_format"] = new JsonObject { ["type"] = "json_object" },
+            // No JSON mode: the consolidation reply is marked text (<<<FILE ...>>>), checked by ConsolidationOutput.
         };
 
         for (var attempt = 1; ; attempt++)
