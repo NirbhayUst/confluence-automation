@@ -1,44 +1,57 @@
-# Developer setup guide
+# Setup guide
 
-This guide gets a new developer from a blank machine to a running API, a running web UI, and a first successful
-generation job. Follow the steps in order. Each step ends with a check you can run before moving on.
+This guide takes you from a clean machine to a first successful run of the pipeline. The pipeline reads a Confluence
+root folder, consolidates it with Groq, and writes four spec files with the Superpower and SpecKit tools.
 
-Written for: developers new to this repository who will run it on their own Windows (or macOS/Linux) machine.
+Follow the steps in order. Each step ends with a check you can run before moving on.
 
 ---
 
-## 1. What you are setting up
+## 1. What the pipeline does
+
+```
+Confluence root folder (URL)
+  -> collect: folders, child pages and attachments, recursively
+     (pages labelled "superseded" or "archive" are skipped, with their children)
+  -> scan: sensitive data (cards, SSN, PAN-like numbers). A document with a hit is blocked, not sent
+  -> consolidate with Groq (Grok): functional.md and design.md
+  -> Superpower: reads only those two files, writes Superpower/specs/spec.md
+  -> SpecKit:    reads only those two files, writes SpecKit/spec.md
+```
+
+Output lands in `brain/userstories/general/<project>/`:
+
+```
+brain/userstories/general/<project>/
+  functional.md
+  design.md
+  Superpower/specs/spec.md
+  SpecKit/spec.md
+```
+
+`<project>` is the root folder's name, slugged (for example `CashPayment` becomes `cashpayment`).
 
 | Part | Tech | Port | Purpose |
 |---|---|---|---|
-| API | .NET 10, ASP.NET Core, SQLite | `http://localhost:5077` | Reads requirement documents, generates user stories, writes output |
-| Web UI | Angular 20 (in `web/`) | `http://localhost:4200` | Screens for sources, jobs, settings. Calls the API through a dev proxy |
-| Database | SQLite file `requirement-stories.db` | none | Created automatically on first API start |
-| LLM | Groq (cloud, OpenAI-compatible API) | none | Writes the summaries and stories. Needs `GROQ_API_KEY` |
-| GitHub | GitHub REST API | none | Only for the `Brain` destination (opens pull requests). Needs `GITHUB_TOKEN` |
-| Confluence (optional) | `mcp-atlassian` run as a child process | none | Reads Confluence pages. Only if you configure it (section 8) |
-| Claude Code CLI (optional) | `claude` command | none | Used by "Generate from all three". Only if you use that feature (section 9) |
-
-The minimum you need to run the pipeline on local files is: .NET SDK, Node.js, and a `GROQ_API_KEY`.
+| API | .NET 10, ASP.NET Core, SQLite | `http://localhost:5077` | Accepts a job, runs it in the background, reports its status |
+| Groq | Cloud, OpenAI-compatible API | none | Consolidates the documents. Needs `GROQ_API_KEY` |
+| mcp-atlassian | Python tool, run as a child process | none | Reads Confluence (read-only). Needs the Confluence variables |
+| Claude Code CLI | `claude` command | none | Runs Superpower and SpecKit headless. Uses your own login |
+| Database | SQLite file `requirement-stories.db` | none | Stores job status. Created on first start |
 
 ---
 
 ## 2. Prerequisites
 
-Install these first. Versions matter.
-
-| Tool | Version | Check command | Install |
+| Tool | Version | Check | Install |
 |---|---|---|---|
-| Git | any recent | `git --version` | https://git-scm.com |
-| .NET SDK | **10.0.x** (all projects target `net10.0`) | `dotnet --list-sdks` | https://dotnet.microsoft.com/download/dotnet/10.0 |
-| Node.js | **22 LTS** recommended. Angular 20 needs **20.19+**, **22.12+** or **24+** | `node -v` | https://nodejs.org |
-| npm | comes with Node | `npm -v` | (bundled with Node) |
-| Groq API key | — | — | https://console.groq.com (free tier) |
-
-Optional, only for the features in sections 8 and 9:
-
-- Python 3.10+ and `pip` (or `uv`), for `mcp-atlassian`
-- Claude Code CLI, logged in with your own account
+| Git | any | `git --version` | https://git-scm.com |
+| .NET SDK | **10.0.x** | `dotnet --list-sdks` | https://dotnet.microsoft.com/download/dotnet/10.0 |
+| Python | 3.10 or newer, with `pip` | `python --version` | https://www.python.org |
+| mcp-atlassian | **0.24.6** | `mcp-atlassian --help` | `pip install mcp-atlassian==0.24.6` |
+| Claude Code CLI | any recent | `claude --version` | https://claude.com/claude-code |
+| Groq API key | — | — | https://console.groq.com |
+| Confluence API token | — | — | https://id.atlassian.com/manage-profile/security/api-tokens |
 
 Check the .NET SDK is the 10.x line:
 
@@ -47,301 +60,243 @@ dotnet --list-sdks
 # Expect a line starting with 10.0.
 ```
 
-If you have no 10.x SDK, install it. The projects target `net10.0`, so a different major SDK is not the intended setup.
+Install the Python tool, then check where it was installed:
+
+```powershell
+pip install mcp-atlassian==0.24.6
+(Get-Command mcp-atlassian).Source
+# Example: C:\Python313\Scripts\mcp-atlassian.exe
+```
+
+Keep that path. You will put it in `appsettings.json` (section 5).
 
 ---
 
-## 3. Get the code
+## 3. Log in to Claude Code
+
+Superpower and SpecKit run through your own Claude Code login. The API does not hold an Anthropic key.
+
+```powershell
+claude
+# Complete the login in the browser when asked, then exit.
+```
+
+Check the CLI is on PATH:
+
+```powershell
+(Get-Command claude).Source
+# Example: C:\Users\<you>\.local\bin\claude.exe
+```
+
+If the command is not found, set the full path in section 5 (`App:ClaudeCodePath`).
+
+---
+
+## 4. Get the code and check it builds
 
 ```powershell
 git clone <repository-url> confluence-automation
 cd confluence-automation
-git checkout main
-```
-
-Replace `<repository-url>` with the team's GitHub repository URL.
-
-**Important: always run commands from the repository root** (the folder that contains `RequirementStories.sln`), unless a step says otherwise. The API reads `brain/` relative to the repo root, and it creates `requirement-stories.db` in the current folder when it starts.
-
----
-
-## 4. Build and test the backend
-
-From the repository root:
-
-```powershell
-dotnet restore RequirementStories.sln
 dotnet build RequirementStories.sln
-dotnet test RequirementStories.sln
+dotnet test --solution RequirementStories.sln
 ```
 
-Expected result: the build succeeds with 0 errors. The test run should pass, with one skipped test. The skipped test is a symlink test that needs Windows developer mode. It is expected to skip.
+Use `--solution` with `dotnet test`. On the .NET 10 SDK, `dotnet test RequirementStories.sln` is rejected.
 
-If `dotnet test` fails on a fresh clone, do not continue. Read the first failing test name and the message. It usually means the SDK version is wrong (section 2).
+Expected: the build has 0 errors, and all tests pass (100 at the last run).
+
+If the build fails with `MSB3027` or `MSB3021` ("file is locked by RequirementStories.Api"), a running API is holding the
+DLLs. Stop it (Ctrl+C in its terminal) and build again.
+
+**Run every command from the repository root** (the folder with `RequirementStories.sln`). The output folder and the
+database path are relative to where the API starts.
 
 ---
 
-## 5. Set environment variables (secrets)
+## 5. Set secrets and configuration
 
-Secrets are read **only** from environment variables. They are never read from `appsettings*.json`, and they must never be committed.
+### 5.1 Environment variables (secrets)
 
-| Variable | Required? | Used for |
+Secrets are read only from environment variables. Never put them in `appsettings.json` or commit them.
+
+| Variable | Read by | Used for |
 |---|---|---|
-| `GROQ_API_KEY` | **Yes**, for any generation job | LLM calls to Groq. Without it, each item fails with `GROQ_API_KEY is not set` |
-| `GITHUB_TOKEN` | Only for the `Brain` destination | Opens pull requests on the repo in `App:GitHubRepo`. Needs permission to create branches and pull requests on that repo |
-| `CONFLUENCE_URL`, `CONFLUENCE_USERNAME`, `CONFLUENCE_API_TOKEN` | Only with Confluence (section 8) | Read by the `mcp-atlassian` process, not by the API itself |
-| `ANTHROPIC_API_KEY` | No | Read by the code, but the Anthropic client is not registered. You do not need it |
+| `GROQ_API_KEY` | the API | Consolidation with Groq. Without it the job fails at that step |
+| `CONFLUENCE_URL` | mcp-atlassian | Your site, for example `https://your-site.atlassian.net` |
+| `CONFLUENCE_USERNAME` | mcp-atlassian | The email on your Atlassian account |
+| `CONFLUENCE_API_TOKEN` | mcp-atlassian | The API token from section 2 |
 
-### Windows (PowerShell), persistent for your user account
-
-Use your own key. Do not paste it into a shared document or chat.
+Set them once for your user account:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('GROQ_API_KEY', '<your-groq-key>', 'User')
+[Environment]::SetEnvironmentVariable('CONFLUENCE_URL', 'https://your-site.atlassian.net', 'User')
+[Environment]::SetEnvironmentVariable('CONFLUENCE_USERNAME', '<your-email>', 'User')
+[Environment]::SetEnvironmentVariable('CONFLUENCE_API_TOKEN', '<your-confluence-token>', 'User')
 ```
 
-Then **close and reopen** every terminal and editor (VS Code, Visual Studio, Rider). Environment variables are read when a
-process starts. A terminal opened before the change will not see the new value.
+**Close and reopen every terminal and editor** after this. A process only sees variables that existed when it started.
 
-Check in a new terminal:
+Check in a new terminal (prints a number above 0 for each):
 
 ```powershell
-$env:GROQ_API_KEY.Length   # prints a number greater than 0
+$env:GROQ_API_KEY.Length
+$env:CONFLUENCE_API_TOKEN.Length
 ```
 
-### Windows (current terminal only, for a quick test)
+### 5.2 Application settings
+
+Settings live in `src/RequirementStories.Api/appsettings.json`, under `App`:
+
+| Key | Meaning |
+|---|---|
+| `OutputRoot` | Output folder, relative to the repo root. Default `brain` |
+| `Area` | Sub-folder under `userstories`. Default `general` |
+| `PromptsFolder` | Prompt files, relative to the repo root. Default `prompts` |
+| `TokenBudgetChars` | Characters of source text per Groq request. Larger folders are split into batches. Default `60000` |
+| `LlmBaseUrl` | Groq endpoint. Must be `https` |
+| `LlmModel` | Groq model. Default `openai/gpt-oss-120b` |
+| `LlmApiKeyVariable` | Name of the variable holding the Groq key. Default `GROQ_API_KEY` |
+| `ClaudeCodePath` | Claude CLI command or full path |
+| `ConfluenceCommand` | Full path to `mcp-atlassian` (section 2). Empty means Confluence is disabled |
+| `ConfluenceArgs` | Arguments for it. Keep `["--read-only"]` |
+| `ConfluenceHost` | Your site host, for example `your-site.atlassian.net`. Root URLs on any other host are rejected |
+| `ConfluenceSpaces` | Allow-list of space keys. Root URLs in other spaces are rejected |
+| `DatabasePath` | SQLite file for job status |
+
+Set the three values that are specific to you:
+
+```json
+"App": {
+  "ClaudeCodePath": "C:\\Users\\<you>\\.local\\bin\\claude.exe",
+  "ConfluenceCommand": "C:\\Python313\\Scripts\\mcp-atlassian.exe",
+  "ConfluenceHost": "your-site.atlassian.net",
+  "ConfluenceSpaces": [ "<space-key>" ]
+}
+```
+
+The space key is in the Confluence URL after `/wiki/spaces/`. A personal space starts with `~`.
+
+To keep personal values out of git, override them with environment variables instead of editing the file. Use a double
+underscore for nesting and for list items:
 
 ```powershell
-$env:GROQ_API_KEY = '<your-groq-key>'
+[Environment]::SetEnvironmentVariable('App__ConfluenceSpaces__0', '<space-key>', 'User')
 ```
-
-### macOS / Linux (bash or zsh)
-
-Add to `~/.zshrc` or `~/.bashrc`:
-
-```bash
-export GROQ_API_KEY='<your-groq-key>'
-```
-
-Then run `source ~/.zshrc` (or open a new terminal) and check with `echo ${#GROQ_API_KEY}`.
 
 ---
 
-## 6. Configuration
-
-Settings live in `src/RequirementStories.Api/appsettings.json` under the `App` section. The committed defaults are:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `App:AllowedRoots` | `["brain/requirements"]` | Folders the app may read requirement documents from. Relative to the repo root |
-| `App:OutputRoot` | `"brain"` | Where output is written. Stories go under `brain/userstories/` |
-| `App:Area` | `"general"` | Sub-folder for generated stories: `brain/userstories/general/` |
-| `App:Destination` | `"Local"` | `Local` writes files to disk. `Brain` opens a pull request (needs `GITHUB_TOKEN`) |
-| `App:GitHubRepo` | `"vivekanand-ust/confluence-automation"` | Repo for pull requests. Change this if your fork or team repo differs |
-| `App:GitHubBranch` | `"main"` | Base branch for pull requests. The app never commits to it directly |
-| `App:LlmBaseUrl` | `"https://api.groq.com/openai/v1"` | Must be `https`. The API refuses to start with a non-https URL |
-| `App:LlmModel` | `"openai/gpt-oss-120b"` | Groq model name |
-| `App:ClaudeCodePath` | `"claude"` | Command used for "Generate from all three". Set a full path if `claude` is not on PATH |
-| `App:SchedulesEnabled` | `false` | Keep `false` unless you are testing scheduled runs |
-
-**Do not edit `appsettings.json` for your own machine settings** (for example, a Confluence host). Those edits would be
-committed by accident. Instead, override a value with an environment variable. ASP.NET reads `App__Key` names, using
-double underscores for nesting and for list items:
-
-```powershell
-# Example: set a value for this user only
-[Environment]::SetEnvironmentVariable('App__ClaudeCodePath', 'C:\Users\<you>\.local\bin\claude.exe', 'User')
-```
-
-Environment variables override `appsettings.json`. Restart your terminal after setting them.
-
-Settings changed through the API (`PUT /api/v1/settings`) last only until the API process stops. They are not saved to disk.
-
----
-
-## 7. Run the API
+## 6. Start the API
 
 From the repository root:
 
 ```powershell
-dotnet run --project src/RequirementStories.Api
+dotnet run --project src/RequirementStories.Api --launch-profile http
 ```
 
-Leave this terminal open. The first start:
+Leave this terminal open. On first start the API creates `requirement-stories.db` and marks any job left running by an
+earlier process as `Failed` ("interrupted by restart").
 
-- creates `requirement-stories.db` in the repo root (SQLite, git-ignored)
-- marks any job left unfinished by an earlier run as `Failed` with "interrupted by restart"
-
-Check it in a second terminal:
+Check in a second terminal:
 
 ```powershell
 curl.exe http://localhost:5077/health
 # Expect: {"status":"Healthy"}
 ```
 
-Also open http://localhost:5077/api/v1/sources in a browser. You should see JSON that lists the `brain/requirements` source.
-
-If port 5077 is already in use, stop the other process. The port is set in `src/RequirementStories.Api/Properties/launchSettings.json`.
+If port 5077 is taken, stop the other process. The port is set in `src/RequirementStories.Api/Properties/launchSettings.json`.
 
 ---
 
-## 8. Run the web UI
+## 7. Run the pipeline
 
-Open a **second** terminal:
+Copy the URL of the Confluence root folder from your browser. It looks like:
 
-```powershell
-cd web
-npm install
-npm start
+```
+https://your-site.atlassian.net/wiki/spaces/<space-key>/folder/<folder-id>/<Name>
 ```
 
-`npm install` takes a few minutes on first run. `npm start` serves the app on http://localhost:4200. It forwards `/api` and
-`/health` to the API on port 5077 (`web/proxy.conf.json`), so **the API must already be running**.
-
-Check: open http://localhost:4200. The sources screen should load without errors.
-
-Note: CORS on the API allows only `http://localhost:4200`. If you open the UI on another port, requests will fail.
-
----
-
-## 9. First end-to-end run (local files)
-
-1. Put one test requirement file in `brain/requirements/`. Supported types: `.docx`, `.pdf`, `.md`, `.txt`, `.html`.
-   Use a small, non-sensitive test document.
-2. Open http://localhost:4200, go to **Sources**, and check that the folder appears with your file.
-3. Start a job from the source. Use destination **Local**.
-4. Open **Jobs** and wait for the job status to reach `Published`. Each item has a result: `Generated`, `Cached`,
-   `Blocked` or `Failed`.
-5. Find the output under `brain/userstories/general/`.
-
-A single item can be `Failed` or `Blocked` without failing the whole job. `Blocked` means the sensitive-data scanner matched
-something. The matched text is not shown to you, by design. A job that produces zero stories ends as `Failed`.
-
----
-
-## 10. Optional: Confluence (mcp-atlassian)
-
-Skip this section unless you need to read Confluence pages.
-
-1. Install the server. The version used by the team is **0.24.6**, which matches the protocol version the client is pinned to:
-
-   ```powershell
-   pip install mcp-atlassian==0.24.6
-   ```
-
-   Find the installed executable with `where.exe mcp-atlassian`. If pip installed it into a virtual environment, note the full path.
-
-2. Create a Confluence API token at https://id.atlassian.com/manage-profile/security/api-tokens.
-
-3. Set these user environment variables (same method as section 5):
-
-   - `CONFLUENCE_URL`, for example `https://<your-site>.atlassian.net`
-   - `CONFLUENCE_USERNAME`, your Atlassian email
-   - `CONFLUENCE_API_TOKEN`, the token from step 2
-
-4. Point the API at the server, without editing `appsettings.json`. Use the environment-variable override form from section 6:
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable('App__ConfluenceCommand', 'C:\path\to\mcp-atlassian.exe', 'User')
-   [Environment]::SetEnvironmentVariable('App__ConfluenceHost', '<your-site>.atlassian.net', 'User')
-   [Environment]::SetEnvironmentVariable('App__ConfluenceSpaces__0', '<SPACE-KEY>', 'User')
-   ```
-
-   `ConfluenceArgs` defaults to `--read-only`. Keep it. The app must only read from Confluence.
-
-5. Restart the API. Check with `GET /api/v1/confluence/spaces`. It should list the space keys you configured.
-
-The MCP server starts only on first use. It is a child process of the API. Stopping the API should also stop it. Check Task
-Manager for `mcp-atlassian` after you stop the API. None should remain.
-
-Do not put Confluence page text into a committed file. Page text is sent to Groq for summaries (see section 13).
-
----
-
-## 11. Optional: "Generate from all three" (Claude Code CLI)
-
-This feature runs your local Claude Code install in print mode, using your own login. It is not needed for normal jobs.
-
-1. Install Claude Code by following the current instructions at https://docs.claude.com/en/docs/claude-code.
-2. Run `claude` once in a terminal and log in.
-3. Check `claude -p "say ok"` returns text.
-4. If `claude` is not on PATH, set `App__ClaudeCodePath` to the full path (section 6).
-
-The headless agent runs with `Bash`, `Edit`, `Write` and `NotebookEdit` disabled. The application writes the files, not the model.
-
----
-
-## 12. Running the tests
+Start a job (PowerShell):
 
 ```powershell
-# Everything (backend)
-dotnet test RequirementStories.sln
-
-# One project
-dotnet test tests/RequirementStories.UnitTests
-
-# One class
-dotnet test tests/RequirementStories.UnitTests --filter "FullyQualifiedName~ProjectReferenceRulesTests"
-
-# Frontend unit tests (Karma; needs a Chrome browser available to Karma)
-cd web
-npm test
+$body = '{"folderUrl":"https://your-site.atlassian.net/wiki/spaces/<space-key>/folder/<folder-id>/<Name>"}'
+Invoke-RestMethod -Method Post -Uri http://localhost:5077/api/v1/pipeline -ContentType 'application/json' -Body $body
 ```
 
-The integration tests use fake Confluence and LLM clients, so the default test run needs no API keys and no network.
+The response is `202 Accepted` with an `id` and `status: Queued`. The job runs in the background.
+
+Check progress with the `id`:
+
+```powershell
+Invoke-RestMethod http://localhost:5077/api/v1/pipeline/<id>
+```
+
+Statuses, in order: `Queued`, `Parsing`, `Generating`, `Publishing`, then `Published` or `Failed`. A failed job has a
+`failureReason`. Each document or spec has an entry in `items`, with `Generated`, `Blocked` or `Failed`.
+
+A full run takes several minutes. Most of that is the two Claude runs, which allow up to 15 minutes each.
+
+When the job is `Published`, the four files are in `brain/userstories/general/<project>/`.
+
+### What the request checks
+
+| Response | Meaning |
+|---|---|
+| `400` "a Confluence root folder URL is required" | Missing `folderUrl` |
+| `400` "the Confluence host is not configured" | `App:ConfluenceHost` is empty. Set it (section 5.2) |
+| `400` "a full Confluence folder or page URL on the configured host is required" | The URL is malformed or on another host |
+| `400` "space is not on the allow-list" | The space is not in `App:ConfluenceSpaces` |
+| `404` "no job with this id" | No job with that id (GET) |
 
 ---
 
-## 13. Security and data rules for everyone on the team
+## 8. Troubleshooting
 
-- **Never commit secrets.** Keys and tokens belong in environment variables only. `.gitignore` does not protect you from
-  pasting a key into `appsettings.json`.
-- **Do not commit requirement documents** to `brain/requirements/`. That folder is for local input. Generated stories under
-  `brain/userstories/` are committed through pull requests, not directly.
-- **Groq receives the text of every item you generate from.** Confirm with your compliance owner that this is allowed for
-  your documents before you run real customer material (open item A20 in the project plan).
-- The app never publishes to `main`. The `Brain` destination opens one pull request per source document.
-- Sensitive-data blocks are intentional. Do not disable the scanner to get a job through.
-- Patient records, government ID numbers (SSN, Aadhaar, PAN, passport, driver's licence) and card numbers must not be
-  put into input files or prompts.
+| Symptom | Cause and fix |
+|---|---|
+| Job `Failed`: "consolidation with Grok failed (...)" | Read the type in brackets. Check `GROQ_API_KEY` is set in this terminal's environment |
+| Job `Failed`: "did not return functional.md and design.md in the required format" | The model reply lacked the markers. Re-run the job. If it repeats, check `prompts/setup.md` |
+| Job `Failed`: "no documents could be read" | The folder has no readable documents, or every page was skipped (superseded or archive label) |
+| Items `Blocked` | Sensitive data was found. The item was not sent to Groq. Its reason is in `errorMessage` |
+| Confluence calls fail | Check the four Confluence variables, that `ConfluenceCommand` points to `mcp-atlassian.exe`, and that the space is in the allow-list |
+| Spec run fails immediately | `claude` is not on PATH or you are not logged in. Set `App:ClaudeCodePath` (section 5.2) and run `claude` once |
+| `MSB3027` or `MSB3021` when building | A running API holds the DLLs. Stop it and build again |
+| Variable set but not seen | The terminal was opened before the variable was set. Open a new terminal |
 
 ---
 
-## 14. Troubleshooting
+## 9. Limits
 
-| Symptom | Cause | Fix |
+- A folder listing returns at most 50 children. A folder with more is reported as an error, not silently cut short.
+- Readable attachments are `.docx`, `.pdf`, `.html`, `.md` and `.txt`, up to 25 MB each.
+- Pages labelled `superseded` or `archive` are skipped with everything under them.
+- The Claude runs have a 15-minute timeout each.
+- Settings changed through the API last only until the API stops. Change `appsettings.json` or environment variables for lasting changes.
+
+---
+
+## 10. Prompts
+
+The prompts in `prompts/` are the rules each step follows:
+
+| File | Used by | Purpose |
 |---|---|---|
-| `dotnet` says "No .NET SDKs were detected" or a 10.x SDK is missing | Wrong or missing SDK | Install .NET SDK 10.0.x (section 2). Open a new terminal |
-| Build error about a target framework | SDK is 9.x or 11+ | `dotnet --list-sdks` and install 10.x |
-| API fails with `App:LlmBaseUrl must be an absolute https URL` | `LlmBaseUrl` changed to `http://` | Use an `https://` URL |
-| Items fail with `GROQ_API_KEY is not set` | Variable not visible to the API | Set it (section 5), then **restart the terminal** that runs `dotnet run` |
-| Job marked `Failed` with zero stories | No item produced a valid story set | Open the job's item list for the reason on each item. Check the Groq key and the model name |
-| Job stays in `Queued` or `Generating` | Long document or slow LLM response | Wait. Cancel is only honoured while `Queued` or `Generating` |
-| `Address already in use` on 5077 or 4200 | Another process holds the port | Find it with `netstat -ano \| findstr :5077` and stop it, or change the port |
-| Web UI shows errors and the network tab shows `ECONNREFUSED` on `/api` | API is not running | Start the API first (section 7) |
-| Browser CORS error on `localhost:4200` | UI opened on a different origin | Use `http://localhost:4200` exactly |
-| `npm install` fails with `EBADENGINE` | Node too old for Angular 20 | Install Node 22 LTS |
-| `requirement-stories.db is locked` | Two API processes running from the same folder | Stop the extra one |
-| Schema or test data looks wrong after a code change | Old local database | Stop the API, delete `requirement-stories.db` (and `-shm` / `-wal` files) in the repo root, start again. This deletes your job history |
-| Pull request not created (`Brain` destination) | `GITHUB_TOKEN` missing, or no permission on the repo | Set the token with contents and pull-request write access to `App:GitHubRepo` |
-| Confluence calls fail with "not configured" | `App__ConfluenceCommand` not set | Complete section 10 |
-| Changed environment variables seem ignored | Terminal or IDE started before the change | Close all terminals and editors, reopen, run again |
+| `constitution.md` | Groq | Project principles |
+| `setup.md` | Groq | The required output format and marker lines |
+| `security.md` | Groq | What must never appear in output |
+| `grok.md` | Groq | The sections of `functional.md` and `design.md` |
+| `superpower.md` | Superpower | Overrides the interactive brainstorming step so the run is non-interactive |
+| `speckit.md` | SpecKit | Restricts output to `spec.md` and marks open points with `[NEEDS CLARIFICATION]` |
 
-Where to look when something fails:
-
-- API log: the terminal running `dotnet run`. The code is written to keep document content out of logs, so expect
-  exception types and messages, not document text.
-- Browser: the Jobs screen shows the status and reason for each item.
+Edit a prompt, then start a new job. Prompts are read on every job, so no restart is needed.
 
 ---
 
-## 15. Quick checklist for a new machine
+## 11. Run the tests
 
-- [ ] Git, .NET SDK 10.x, Node 22 LTS installed and checked
-- [ ] Repository cloned and `main` checked out
-- [ ] `dotnet build` and `dotnet test` run from the repo root
-- [ ] `GROQ_API_KEY` set as a user variable, and a new terminal sees it
-- [ ] `dotnet run --project src/RequirementStories.Api` running; `/health` returns Healthy
-- [ ] `cd web; npm install; npm start` running; http://localhost:4200 loads
-- [ ] A test file in `brain/requirements/` produced output under `brain/userstories/general/`
-- [ ] (Optional) Confluence, Claude Code, and `GITHUB_TOKEN` configured only if you need them
+```powershell
+dotnet test --solution RequirementStories.sln
+```
+
+The suite has three projects: `UnitTests`, `IntegrationTests` and `ContractTests`. The contract tests run the real
+`POST` and `GET` endpoints without network access.
