@@ -91,7 +91,9 @@ static HttpClient CreateLlmHttp(string baseUrl)
     return new HttpClient
     {
         BaseAddress = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/"),
-        Timeout = TimeSpan.FromMinutes(2),
+        // A consolidation call can run longer than two minutes when the model reasons at length. A shorter timeout turns
+        // a slow reply into a failed job.
+        Timeout = TimeSpan.FromMinutes(5),
     };
 }
 

@@ -11,10 +11,15 @@ namespace RequirementStories.Infrastructure;
 // The key is sent only in the bearer header. It is never logged, and it never appears in an error message.
 public sealed class GroqLlmClient(HttpClient http, string apiKey, TimeSpan? retryDelay = null) : ILlmClient
 {
-    private const int MaxAttempts = 3;
+    // Groq's limit is per minute (tokens per minute), so a retry has to wait for the window to move on. The waits double:
+    // 20s, 40s, 80s, 160s, about five minutes in total.
+    private const int MaxAttempts = 5;
+    // Output cap per call. With the 5,000-character document budget, input plus this cap stays under the 8,000-token
+    // minute limit on the current tier.
+    private const int MaxOutputTokens = 3000;
     // Relative to the HttpClient's BaseAddress, which the composition root sets from LlmBaseUrl.
     private const string ChatPath = "chat/completions";
-    private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromSeconds(2);
+    private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromSeconds(20);
 
     public async Task<string> CompleteAsync(string prompt, string model, CancellationToken ct)
     {
@@ -26,6 +31,9 @@ public sealed class GroqLlmClient(HttpClient http, string apiKey, TimeSpan? retr
             ["model"] = model,
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
             ["temperature"] = 0,
+            // Input and output count together against the tokens-per-minute limit, so the reply is capped. A reply
+            // that hits the cap is cut off before design.md, which fails the format check.
+            ["max_completion_tokens"] = MaxOutputTokens,
             // No JSON mode: the consolidation reply is marked text (<<<FILE ...>>>), checked by ConsolidationOutput.
         };
 

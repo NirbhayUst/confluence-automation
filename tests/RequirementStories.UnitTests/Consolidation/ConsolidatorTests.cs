@@ -31,15 +31,26 @@ public class ConsolidatorTests
     [Fact]
     public async Task Documents_over_the_budget_are_batched_and_then_merged()
     {
-        var llm = new FakeLlmClient(Reply, Reply, Reply);
+        var llm = new FakeLlmClient(Reply, Reply);
         var consolidator = new Consolidator(llm, "m", "rules", 1_000);
 
         // Each 400-char document fits whole but two together exceed the 1,000 budget, so there are two batches.
         var result = await consolidator.RunAsync([Input("BRD/a", 400), Input("BRD/b", 400)], CancellationToken.None);
 
         result.Succeeded.Should().BeTrue();
-        llm.CallCount.Should().Be(3, "two batches plus one merge call");
-        llm.Prompts[2].Should().Contain("PARTIAL 1").And.Contain("PARTIAL 2");
+        llm.CallCount.Should().Be(2, "one call per batch and no merge call");
+        // The batch results are joined: one title, every section kept.
+        result.Documents!.Functional.Split('\n').Count(l => l.StartsWith("# ", StringComparison.Ordinal)).Should().Be(1);
+        result.Documents.Functional.Split('\n').Count(l => l == "## Scope").Should().Be(2);
+        result.Documents.Design.Split('\n').Count(l => l == "## Integrations").Should().Be(2);
+    }
+
+    [Fact]
+    public void Joining_keeps_one_title_and_every_section_in_order()
+    {
+        var joined = Consolidator.JoinBatches(["# T\n\n## A\nx\n", "# T2\n\n## B\ny\n"]);
+
+        joined.Should().Be("# T\n\n## A\nx\n\n## B\ny\n");
     }
 
     [Fact]
@@ -77,6 +88,18 @@ public class ConsolidatorTests
 
         result.Succeeded.Should().BeFalse();
         result.FailureReason.Should().Contain("required format");
+    }
+
+    [Fact]
+    public async Task A_reply_without_the_markers_is_retried_once()
+    {
+        var llm = new FakeLlmClient("only prose", Reply);
+        var consolidator = new Consolidator(llm, "m", "rules", 60_000);
+
+        var result = await consolidator.RunAsync([Input("BRD/a", 10)], CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        llm.CallCount.Should().Be(2, "the bad reply is retried with the same prompt");
     }
 
     [Fact]

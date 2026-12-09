@@ -153,7 +153,7 @@ Settings live in `src/RequirementStories.Api/appsettings.json`, under `App`:
 | `OutputRoot` | Output folder, relative to the repo root. Default `brain` |
 | `Area` | Sub-folder under `userstories`. Default `general` |
 | `PromptsFolder` | Prompt files, relative to the repo root. Default `prompts` |
-| `TokenBudgetChars` | Characters of source text per Groq request. Larger folders are split into batches. Default `60000` |
+| `TokenBudgetChars` | Characters of source text per Groq request. Larger folders are split into batches. Default `5000`. Groq allows 8,000 tokens per minute on this model, counting input and output together (the output cap is 3,000 tokens). Larger values cause `413` errors |
 | `LlmBaseUrl` | Groq endpoint. Must be `https` |
 | `LlmModel` | Groq model. Default `openai/gpt-oss-120b` |
 | `LlmApiKeyVariable` | Name of the variable holding the Groq key. Default `GROQ_API_KEY` |
@@ -258,7 +258,8 @@ When the job is `Published`, the four files are in `brain/userstories/general/<p
 
 | Symptom | Cause and fix |
 |---|---|
-| Job `Failed`: "consolidation with Grok failed (...)" | Read the type in brackets. Check `GROQ_API_KEY` is set in this terminal's environment |
+| Job `Failed`: "consolidation with Grok failed (HttpRequestException)" | Groq returned an error after retries. Usually `413` (request too large for the tokens-per-minute limit). Lower `App:TokenBudgetChars`. Otherwise check `GROQ_API_KEY` is set in this terminal's environment |
+| Job `Failed`: "consolidation with Grok failed (...)" with another type | Read the type in brackets and check the API window for the error |
 | Job `Failed`: "did not return functional.md and design.md in the required format" | The model reply lacked the markers. Re-run the job. If it repeats, check `prompts/setup.md` |
 | Job `Failed`: "no documents could be read" | The folder has no readable documents, or every page was skipped (superseded or archive label) |
 | Items `Blocked` | Sensitive data was found. The item was not sent to Groq. Its reason is in `errorMessage` |
