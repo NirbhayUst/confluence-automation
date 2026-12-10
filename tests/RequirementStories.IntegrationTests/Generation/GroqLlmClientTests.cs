@@ -34,6 +34,7 @@ public class GroqLlmClientTests
         body["temperature"]!.GetValue<int>().Should().Be(0);
         body["response_format"].Should().BeNull("the consolidation reply is marked text, not JSON");
         body["max_completion_tokens"]!.GetValue<int>().Should().Be(3000, "the output is capped to stay under the per-minute limit");
+        body["reasoning_effort"]!.GetValue<string>().Should().Be("low", "less reasoning means shorter, faster replies");
         body["messages"]![0]!["content"]!.GetValue<string>().Should().Be("prompt text");
     }
 

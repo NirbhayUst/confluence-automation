@@ -34,6 +34,9 @@ public sealed class GroqLlmClient(HttpClient http, string apiKey, TimeSpan? retr
             // Input and output count together against the tokens-per-minute limit, so the reply is capped. A reply
             // that hits the cap is cut off before design.md, which fails the format check.
             ["max_completion_tokens"] = MaxOutputTokens,
+            // Low reasoning effort: the model reasons less before it writes the files. In a test the call dropped from
+            // about 1,900 to about 900 output tokens and from over a minute to a few seconds, with the same format.
+            ["reasoning_effort"] = "low",
             // No JSON mode: the consolidation reply is marked text (<<<FILE ...>>>), checked by ConsolidationOutput.
         };
 

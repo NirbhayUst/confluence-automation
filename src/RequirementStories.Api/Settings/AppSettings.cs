@@ -14,7 +14,7 @@ public sealed record AppSettings
     // Groq's limit on this model is 8,000 tokens per minute, counting input and the output cap together. Dense Confluence
     // text uses about three characters per token, so a 5,000-character budget plus the prompt files stays near 3,000
     // input tokens. The output cap is 3,000 (GroqLlmClient). Larger budgets returned 413 for real documents.
-    public int TokenBudgetChars { get; init; } = 5000;
+    public int TokenBudgetChars { get; init; } = 8000;
 
     // Grok (the consolidation step). The default is Groq's OpenAI-compatible endpoint. The base URL must be https,
     // because the key is sent with every request. To use another OpenAI-compatible provider, change the three values
