@@ -19,7 +19,9 @@ public sealed record ConsolidationResult(bool Succeeded, ConsolidatedDocuments? 
 // Documents are packed into batches under the character budget. Each batch is consolidated, and when there is more than
 // one batch the batch results are joined in order, without a further model call. A document larger than the budget is
 // split first.
-public sealed class Consolidator(ILlmClient llm, string model, string promptText, int budgetChars)
+// maxParallel is how many batch calls may be in flight at once. Keep it at 1 on a tier whose per-minute token limit one
+// call nearly fills (parallel calls would only collide on 429); raise it on a tier with more headroom.
+public sealed class Consolidator(ILlmClient llm, string model, string promptText, int budgetChars, int maxParallel = 1)
 {
     public const string FunctionalMarker = "<<<FILE functional.md>>>";
     public const string DesignMarker = "<<<FILE design.md>>>";
@@ -30,15 +32,30 @@ public sealed class Consolidator(ILlmClient llm, string model, string promptText
         if (inputs.Count == 0)
             return ConsolidationResult.Failure("no readable documents to consolidate");
 
-        var partials = new List<ConsolidatedDocuments>();
-        foreach (var batch in Batch(inputs))
+        var batches = Batch(inputs);
+        var results = new ConsolidatedDocuments?[batches.Count];
+        using var failed = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var parsed = await AskForFilesAsync(BuildBatchPrompt(batch), ct);
-            if (parsed is null)
-                return ConsolidationResult.Failure("the model did not return functional.md and design.md in the required format");
-            partials.Add(parsed);
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, batches.Count),
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, maxParallel), CancellationToken = failed.Token },
+                async (i, token) =>
+                {
+                    results[i] = await AskForFilesAsync(BuildBatchPrompt(batches[i]), token);
+                    // One unusable batch fails the run, so the batches not yet started are not sent.
+                    if (results[i] is null)
+                        await failed.CancelAsync();
+                });
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Stopped by a failed batch: reported as a format failure below, not as a cancellation.
+        }
+
+        if (results.Any(r => r is null))
+            return ConsolidationResult.Failure("the model did not return functional.md and design.md in the required format");
+        var partials = results.Select(r => r!).ToList();
 
         if (partials.Count == 1)
             return ConsolidationResult.Success(partials[0]);
@@ -50,31 +67,78 @@ public sealed class Consolidator(ILlmClient llm, string model, string promptText
             JoinBatches(partials.Select(p => p.Design))));
     }
 
-    // Joins the batch results of one file. Only the first level-1 title is kept, so the file has one title. Every
-    // level-2 section from every batch is kept in order, which means repeated sections are not removed.
+    // Joins the batch results of one file. Only the first level-1 title is kept, so the file has one title. Level-2
+    // sections with the same heading are merged into one, in the order the headings first appear, with each batch's
+    // body appended in batch order. A bullet line repeated word for word inside a merged section is kept once.
+    // Merging matters for speed: every batch repeats the same headings, and the joined files are the input of both
+    // spec runs, so stacked copies made those runs read and write far more text.
     public static string JoinBatches(IEnumerable<string> parts)
     {
-        var sb = new StringBuilder();
-        var titled = false;
+        string? title = null;
+        var preamble = new List<string>();
+        var order = new List<string>();
+        var sections = new Dictionary<string, (string Heading, List<string> Lines)>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var part in parts)
         {
+            List<string> target = preamble;
             foreach (var line in part.Replace("\r\n", "\n").Split('\n'))
             {
                 if (line.StartsWith("# ", StringComparison.Ordinal))
                 {
-                    if (titled)
-                        continue;
-                    titled = true;
-                }
-                // One blank line at most between lines, and none at the start.
-                if (line.Length == 0 && (sb.Length == 0 || EndsWithBlankLine(sb)))
+                    title ??= line.TrimEnd();
                     continue;
-                sb.Append(line).Append('\n');
+                }
+                if (line.StartsWith("## ", StringComparison.Ordinal))
+                {
+                    var key = line[3..].Trim();
+                    if (!sections.TryGetValue(key, out var section))
+                    {
+                        section = (line.TrimEnd(), []);
+                        sections[key] = section;
+                        order.Add(key);
+                    }
+                    else
+                    {
+                        // A blank line between the bodies of two batches.
+                        section.Lines.Add(string.Empty);
+                    }
+                    target = section.Lines;
+                    continue;
+                }
+                if (IsBullet(line) && target.Any(l => string.Equals(l.Trim(), line.Trim(), StringComparison.Ordinal)))
+                    continue;
+                target.Add(line);
             }
-            if (sb.Length > 0 && !EndsWithBlankLine(sb))
-                sb.Append('\n');
+            preamble.Add(string.Empty);
         }
+
+        var sb = new StringBuilder();
+        if (title is not null)
+            AppendBlock(sb, [title]);
+        AppendBlock(sb, preamble);
+        foreach (var key in order)
+            AppendBlock(sb, [sections[key].Heading, .. sections[key].Lines]);
         return sb.ToString().TrimEnd() + "\n";
+    }
+
+    private static bool IsBullet(string line)
+    {
+        var t = line.TrimStart();
+        return t.Length > 2 && (t.StartsWith("- ", StringComparison.Ordinal) || t.StartsWith("* ", StringComparison.Ordinal));
+    }
+
+    // Appends lines with at most one blank line in a row and none at the start; the block ends with a blank line.
+    private static void AppendBlock(StringBuilder sb, IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (line.Length == 0 && (sb.Length == 0 || EndsWithBlankLine(sb)))
+                continue;
+            sb.Append(line).Append('\n');
+        }
+        if (sb.Length > 0 && !EndsWithBlankLine(sb))
+            sb.Append('\n');
     }
 
     private static bool EndsWithBlankLine(StringBuilder sb) => sb.Length >= 2 && sb[^1] == '\n' && sb[^2] == '\n';

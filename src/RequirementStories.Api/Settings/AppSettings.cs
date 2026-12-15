@@ -23,8 +23,23 @@ public sealed record AppSettings
     public string LlmModel { get; init; } = "openai/gpt-oss-120b";
     public string LlmApiKeyVariable { get; init; } = "GROQ_API_KEY";
 
+    // How many Grok batch calls may run at once. Calls are paced to the tokens-per-minute allowance Groq reports, so any
+    // value is safe: extra calls wait for room instead of failing. It only shortens the run when the allowance fits more
+    // than one batch a minute. On 8,000 tokens per minute one batch (about 6,600 tokens) nearly fills it, so 1 is enough.
+    public int LlmMaxParallelBatches { get; init; } = 1;
+
     // The Claude Code executable used for the Superpower and SpecKit runs. Set the full path if "claude" is not on PATH.
     public string ClaudeCodePath { get; init; } = "claude";
+
+    // The model for the spec runs (passed as --model). Empty uses the login's default model. The spec is long, and most
+    // of each run is spent writing it, so a faster model shortens the run.
+    public string ClaudeCodeModel { get; init; } = "sonnet";
+
+    // The effort level for the spec runs (passed as --effort, e.g. low, medium, high). Empty uses the default.
+    public string ClaudeCodeEffort { get; init; } = string.Empty;
+
+    // How long one spec run may take before it is stopped and recorded as failed.
+    public int ClaudeCodeTimeoutMinutes { get; init; } = 15;
 
     // The Confluence MCP server (mcp-atlassian) and its arguments. CONFLUENCE_URL, CONFLUENCE_USERNAME and
     // CONFLUENCE_API_TOKEN are read by that server from the environment, not from here.
