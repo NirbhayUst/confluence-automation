@@ -76,6 +76,41 @@ public class PipelineRunnerTests
     }
 
     [Fact]
+    public async Task The_two_spec_runs_run_at_the_same_time_and_are_written_in_a_fixed_order()
+    {
+        var agent = new BarrierAgent(runs: 2, ValidSpec);
+        var writer = new MemoryWriter();
+        var collector = new FakeCollector(Project(Doc("1", "BRD/Payments", "# BRD\n\nFunds move.")));
+
+        var job = await Runner(collector, new FakeLlmClient(Consolidated), agent, writer, new MemoryJobStore())
+            .RunAsync("job-par", "KEY", "root-1", CancellationToken.None);
+
+        // Each run waits until both have started, so a sequential runner would time out here instead of publishing.
+        job.Status.Should().Be(JobStatus.Published);
+        job.Outputs.Should().EndWith([
+            "userstories/general/cash-payment/Superpower/specs/spec.md",
+            "userstories/general/cash-payment/SpecKit/spec.md",
+        ]);
+    }
+
+    // Each run returns only after every expected run has started (or fails after five seconds).
+    private sealed class BarrierAgent(int runs, string reply) : IHeadlessAgent
+    {
+        private readonly TaskCompletionSource _allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _started;
+
+        public async Task<HeadlessResult> RunAsync(string prompt, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref _started) == runs)
+                _allStarted.SetResult();
+            var finished = await Task.WhenAny(_allStarted.Task, Task.Delay(TimeSpan.FromSeconds(5), ct));
+            return finished == _allStarted.Task
+                ? HeadlessResult.Success(reply)
+                : HeadlessResult.Failure("the other spec run never started");
+        }
+    }
+
+    [Fact]
     public async Task Blocked_document_is_skipped_and_the_rest_continue()
     {
         var writer = new MemoryWriter();
