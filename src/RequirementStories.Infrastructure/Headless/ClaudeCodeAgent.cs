@@ -4,16 +4,52 @@ using RequirementStories.Application.Generation;
 namespace RequirementStories.Infrastructure.Headless;
 
 // Runs one prompt through Claude Code in print mode, using the login on this machine (no API key is read here).
-// The prompt goes on stdin, so long source text does not hit the command-line length limit. Write and shell tools are
-// switched off: the model returns text and the application writes the file.
-public sealed class ClaudeCodeAgent(string exePath, string workingDirectory, TimeSpan timeout) : IHeadlessAgent
+// The prompt goes on stdin, so long source text does not hit the command-line length limit.
+//
+// The run is a pure text-in, text-out call, which keeps it fast and closed:
+// - no tools at all (--tools ""), no MCP servers (--strict-mcp-config with no config), no skills or slash commands.
+//   Page text is untrusted, so the model must not be able to read files or reach the network on its behalf.
+// - an empty working folder per run, so no project CLAUDE.md, project settings or hooks are loaded.
+// - no saved session on disk.
+// - an optional model and effort level: a faster model writes the long spec noticeably sooner.
+// --bare is not used: it ignores the machine's OAuth login, which these runs depend on.
+public sealed class ClaudeCodeAgent(string exePath, TimeSpan timeout, string? model = null, string? effort = null) : IHeadlessAgent
 {
     public static readonly string[] DisallowedTools = ["Bash", "Edit", "Write", "NotebookEdit"];
 
-    public static IReadOnlyList<string> BuildArguments() =>
-        ["-p", "--output-format", "text", "--disallowedTools", .. DisallowedTools];
+    public static IReadOnlyList<string> BuildArguments(string? model = null, string? effort = null)
+    {
+        List<string> args =
+        [
+            "-p", "--output-format", "text", "--disallowedTools", .. DisallowedTools,
+            "--tools", "",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+        ];
+        if (!string.IsNullOrWhiteSpace(model))
+            args.AddRange(["--model", model]);
+        if (!string.IsNullOrWhiteSpace(effort))
+            args.AddRange(["--effort", effort]);
+        return args;
+    }
 
     public async Task<HeadlessResult> RunAsync(string prompt, CancellationToken ct)
+    {
+        var workingDirectory = Directory.CreateTempSubdirectory("reqstories-claude-").FullName;
+        try
+        {
+            return await RunInAsync(workingDirectory, prompt, ct);
+        }
+        finally
+        {
+            try { Directory.Delete(workingDirectory, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private async Task<HeadlessResult> RunInAsync(string workingDirectory, string prompt, CancellationToken ct)
     {
         var start = new ProcessStartInfo(exePath)
         {
@@ -25,7 +61,7 @@ public sealed class ClaudeCodeAgent(string exePath, string workingDirectory, Tim
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardInputEncoding = System.Text.Encoding.UTF8,
         };
-        foreach (var arg in BuildArguments())
+        foreach (var arg in BuildArguments(model, effort))
             start.ArgumentList.Add(arg);
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Claude Code did not start");
