@@ -35,10 +35,14 @@ public sealed class FakeAgent(params HeadlessResult[] replies) : IHeadlessAgent
     private readonly Queue<HeadlessResult> _replies = new(replies);
     public List<string> Prompts { get; } = [];
 
+    // The spec runs call this concurrently, so the queue and the prompt list are guarded.
     public Task<HeadlessResult> RunAsync(string prompt, CancellationToken ct)
     {
-        Prompts.Add(prompt);
-        return Task.FromResult(_replies.Count > 0 ? _replies.Dequeue() : HeadlessResult.Failure("no reply queued"));
+        lock (_replies)
+        {
+            Prompts.Add(prompt);
+            return Task.FromResult(_replies.Count > 0 ? _replies.Dequeue() : HeadlessResult.Failure("no reply queued"));
+        }
     }
 }
 

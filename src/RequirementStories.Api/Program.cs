@@ -36,11 +36,13 @@ builder.Services.AddSingleton<ILlmClient>(_ => new GroqLlmClient(
     CreateLlmHttp(settings.LlmBaseUrl),
     EnvironmentSecrets.Get(settings.LlmApiKeyVariable) ?? string.Empty));
 
-// The Superpower and SpecKit runs: Claude Code in print mode, on the login of this machine.
+// The Superpower and SpecKit runs: Claude Code in print mode, on the login of this machine. Each run uses its own empty
+// working folder, so the repository's CLAUDE.md and project settings are not loaded into it.
 builder.Services.AddSingleton<IHeadlessAgent>(_ => new ClaudeCodeAgent(
     settings.ClaudeCodePath,
-    RepoRoot.Resolve("."),
-    TimeSpan.FromMinutes(15)));
+    TimeSpan.FromMinutes(settings.ClaudeCodeTimeoutMinutes),
+    settings.ClaudeCodeModel,
+    settings.ClaudeCodeEffort));
 
 // Confluence through mcp-atlassian. With no command configured, every call fails with a clear message.
 builder.Services.AddSingleton<IMcpClient>(_ => settings.ConfluenceCommand.Length == 0
@@ -64,7 +66,8 @@ builder.Services.AddScoped(sp => new PipelineRunner(
     sp.GetRequiredService<IPromptLibrary>(),
     sp.GetRequiredService<IOutputWriter>(),
     sp.GetRequiredService<IJobStore>(),
-    new PipelineOptions(settings.Area, settings.LlmModel, settings.TokenBudgetChars)));
+    new PipelineOptions(settings.Area, settings.LlmModel, settings.TokenBudgetChars, settings.LlmMaxParallelBatches),
+    sp.GetRequiredService<ILogger<PipelineRunner>>()));
 builder.Services.AddSingleton<PipelineJobs>();
 
 var app = builder.Build();
@@ -91,7 +94,9 @@ static HttpClient CreateLlmHttp(string baseUrl)
     return new HttpClient
     {
         BaseAddress = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/"),
-        Timeout = TimeSpan.FromMinutes(2),
+        // A consolidation call can run longer than two minutes when the model reasons at length. A shorter timeout turns
+        // a slow reply into a failed job.
+        Timeout = TimeSpan.FromMinutes(5),
     };
 }
 

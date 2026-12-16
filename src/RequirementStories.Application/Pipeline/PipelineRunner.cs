@@ -6,11 +6,15 @@ using RequirementStories.Application.Security;
 using RequirementStories.Application.Sources;
 using RequirementStories.Application.Spec;
 using RequirementStories.Domain;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Diagnostics;
 
 namespace RequirementStories.Application.Pipeline;
 
-// The settings the pipeline needs. Area is the folder under brain/userstories; BudgetChars is the size of one Grok batch.
-public sealed record PipelineOptions(string Area, string Model, int BudgetChars);
+// The settings the pipeline needs. Area is the folder under brain/userstories; BudgetChars is the size of one Grok batch;
+// MaxParallelBatches is how many Grok batch calls may run at once (1 on a tier one call nearly fills).
+public sealed record PipelineOptions(string Area, string Model, int BudgetChars, int MaxParallelBatches = 1);
 
 // Reads prompts/<name> at run time. A missing prompt fails the run with a clear reason.
 public interface IPromptLibrary
@@ -45,8 +49,11 @@ public sealed class PipelineRunner(
     IPromptLibrary prompts,
     IOutputWriter writer,
     IJobStore store,
-    PipelineOptions options)
+    PipelineOptions options,
+    ILogger<PipelineRunner>? logger = null)
 {
+    private readonly ILogger _log = (ILogger?)logger ?? NullLogger.Instance;
+
     public const string SuperpowerGenerator = "superpower";
     public const string SpecKitGenerator = "speckit";
 
@@ -58,10 +65,14 @@ public sealed class PipelineRunner(
 
         job = await MoveAsync(job, JobStatus.Parsing, ct);
 
+        // Stage timings are logged with counts only, never page text, so slow stages can be found from the log.
+        var clock = Stopwatch.StartNew();
         CollectedProject project;
         try
         {
             project = await collector.CollectAsync(spaceKey, rootFolderId, ct);
+            _log.LogInformation("job {JobId}: collected {Documents} documents in {Seconds:0.0}s",
+                jobId, project.Documents.Count, clock.Elapsed.TotalSeconds);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -114,11 +125,15 @@ public sealed class PipelineRunner(
         job = await MoveAsync(job, JobStatus.Generating, ct);
 
         ConsolidationResult consolidated;
+        clock.Restart();
         try
         {
             var consolidator = new Consolidator(
-                llm, options.Model, ComposePrompt(["constitution.md", "setup.md", "security.md", "grok.md"]), options.BudgetChars);
+                llm, options.Model, ComposePrompt(["constitution.md", "setup.md", "security.md", "grok.md"]),
+                options.BudgetChars, options.MaxParallelBatches);
             consolidated = await consolidator.RunAsync(inputs, ct);
+            _log.LogInformation("job {JobId}: consolidation of {Inputs} inputs finished in {Seconds:0.0}s (succeeded: {Ok})",
+                jobId, inputs.Count, clock.Elapsed.TotalSeconds, consolidated.Succeeded);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -140,11 +155,16 @@ public sealed class PipelineRunner(
             await writer.WriteAsync(Path.Combine(baseFolder, "design.md"), consolidated.Documents.Design, ct),
         };
 
+        // The two spec runs read the same inputs and nothing of each other, so they run at the same time. Results are
+        // still recorded and written in a fixed order.
+        ct.ThrowIfCancellationRequested();
+        var runs = SpecRuns().ToList();
+        var documents = consolidated.Documents;
+        var outcomes = await Task.WhenAll(runs.Select(r => TimedSpecAsync(jobId, r.Generator, r.PromptName, documents, ct)));
+
         var specsSaved = 0;
-        foreach (var (generator, promptName, relative) in SpecRuns())
+        foreach (var ((generator, _, relative), outcome) in runs.Zip(outcomes))
         {
-            ct.ThrowIfCancellationRequested();
-            var outcome = await RunSpecAsync(promptName, consolidated.Documents, ct);
             if (!outcome.Ok)
             {
                 items.Add(new JobItem(generator, Path.Combine(baseFolder, relative), JobItemResult.Failed, outcome.Reason));
@@ -179,6 +199,16 @@ public sealed class PipelineRunner(
     {
         yield return (SuperpowerGenerator, "superpower.md", Path.Combine("Superpower", "specs", "spec.md"));
         yield return (SpecKitGenerator, "speckit.md", Path.Combine("SpecKit", "spec.md"));
+    }
+
+    private async Task<(bool Ok, string Text, string Reason)> TimedSpecAsync(
+        string jobId, string generator, string promptName, ConsolidatedDocuments docs, CancellationToken ct)
+    {
+        var clock = Stopwatch.StartNew();
+        var outcome = await RunSpecAsync(promptName, docs, ct);
+        _log.LogInformation("job {JobId}: {Generator} spec finished in {Seconds:0.0}s (succeeded: {Ok})",
+            jobId, generator, clock.Elapsed.TotalSeconds, outcome.Ok);
+        return outcome;
     }
 
     private async Task<(bool Ok, string Text, string Reason)> RunSpecAsync(string promptName, ConsolidatedDocuments docs, CancellationToken ct)
